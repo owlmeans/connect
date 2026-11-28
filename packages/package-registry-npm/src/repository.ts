@@ -1,4 +1,4 @@
-import { GITHUB_RAW_URL, GITHUB_URL, GITLAB_URL, RepositoryHost } from './consts.js'
+import { GITHUB_RAW_URL, GITHUB_URL, GITLAB_URL, NPM_REPOSITORY_DOCS_FILES, RepositoryHost } from './consts.js'
 import type { RepositoryLocator } from './repository/types.js'
 import type { NpmRepositoryHosts } from './types.js'
 
@@ -84,7 +84,17 @@ export const createRepositoryLocator = (hosts: NpmRepositoryHosts = {}): Reposit
       : `${gitlab}/${location.path}/-/raw/HEAD/${path}`
   }
 
-  return { locate, webOf, rawUrlOf }
+  const docsPages: RepositoryLocator['docsPages'] = repository => {
+    const location = locate(repository.url, repository.directory)
+    if (location == null) {
+      return []
+    }
+    const places = location.directory != null ? [location, { host: location.host, path: location.path }] : [location]
+
+    return [...new Set(places.flatMap(place => NPM_REPOSITORY_DOCS_FILES.map(file => rawUrlOf(place, file))))]
+  }
+
+  return { locate, webOf, rawUrlOf, docsPages }
 }
 
 export const repositoryLocator = createRepositoryLocator()

@@ -52,17 +52,23 @@ export const createNpmFactsMapper = (options: NpmFactsOptions): NpmFactsMapper =
     return Object.keys(entry).length > 0 ? entry : undefined
   }
 
-  const factsOf: NpmFactsMapper['factsOf'] = (name, packument, latestDocument) => {
-    const latest = text(packument?.['dist-tags']?.latest) ?? text(latestDocument?.version)
-    const versions = packument?.versions ?? {}
-    const version = latestDocument ?? (latest != null ? versions[latest] : undefined)
-    const description = text(packument?.description) ?? text(version?.description)
+  const scriptsOf: NpmFactsMapper['scriptsOf'] = version => {
     const scripts = version?.scripts ?? {}
     const installScripts = NPM_INSTALL_SCRIPTS.filter(script => text(scripts[script]) != null)
     // npm runs `node-gyp rebuild` as the install script of a package that ships a binding and names none.
     if (version?.gypfile === true && !installScripts.includes('install')) {
       installScripts.push('install')
     }
+
+    return installScripts
+  }
+
+  const factsOf: NpmFactsMapper['factsOf'] = (name, packument, latestDocument) => {
+    const latest = text(packument?.['dist-tags']?.latest) ?? text(latestDocument?.version)
+    const versions = packument?.versions ?? {}
+    const version = latestDocument ?? (latest != null ? versions[latest] : undefined)
+    const description = text(packument?.description) ?? text(version?.description)
+    const installScripts = scriptsOf(version)
     const maintainers = packument?.maintainers ?? version?.maintainers
     const readme = text(packument?.readme)
     const repository = repositoryOf(packument?.repository ?? version?.repository)
@@ -97,5 +103,5 @@ export const createNpmFactsMapper = (options: NpmFactsOptions): NpmFactsMapper =
     }
   }
 
-  return { factsOf }
+  return { factsOf, scriptsOf }
 }

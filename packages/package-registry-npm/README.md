@@ -50,6 +50,10 @@ inspector's `thresholds`, `concurrency` and `now`.
 | `maxDocumentBytes` | `NPM_MAX_DOCUMENT_BYTES` (4 MiB) | A larger packument is read through its latest version (`partial` facts). |
 | `maxReadmeChars` | `NPM_MAX_README_CHARS` (64 000) | A longer readme is cut (`readmeTruncated`). |
 | `cacheTtlMs` | `NPM_CACHE_TTL` (10 min) | How long a download count is reused; `0` disables the cache. |
+| `maxVersionsBytes` | `NPM_MAX_VERSIONS_BYTES` (48 MiB) | The packument read for `versions`; past it the abbreviated document (no dates, `partial`). |
+| `maxTarballBytes` | `NPM_MAX_TARBALL_BYTES` (16 MiB) | The largest archive `tarball` reads. |
+| `searchSize` | `NPM_SEARCH_SIZE` (20) | Results `search` returns by default (≤ 250). |
+| `trustedInstallScripts` | `BUN_DEFAULT_TRUSTED_DEPENDENCIES` | Names whose install hooks the inspector's install policy trusts. |
 
 ## Security and limits
 
@@ -60,15 +64,18 @@ inspector's `thresholds`, `concurrency` and `now`.
   (`npm:<packument|latest|downloads|repository|readme>:<subject>:<status|timeout|unreachable|malformed>`),
   which the inspector turns into an `unknown` verdict — a throttled npm never yields `genuine`.
 - Repository manifests are read only from GitHub and GitLab, at `HEAD`; other hosts are `null`.
+- `tarball` reads an archive only from the registry's own host, capped, and verifies its sha512
+  `dist.integrity`; a mismatch, a missing sha512 or a foreign host throws.
 - Nothing registers on import: call `appendNpmRegistry` or pass the registry to `createPackageInspector`.
 
 ## API
 
 | Export | Purpose |
 |---|---|
-| `createNpmRegistry(options?)` | An `NpmRegistry` (`PackageRegistry`, id `'npm'`): `manifest`, `downloads`, `neighbours`, `repositoryManifest`. |
+| `createNpmRegistry(options?)` | An `NpmRegistry` (`PackageRegistry`, id `'npm'`): `manifest`, `downloads`, `neighbours`, `repositoryManifest`, `search`, `versions`, `advisories`, `tarball`, `trustedInstallScripts`. |
 | `appendNpmRegistry(ctx, options?)` | Register an npm inspector in the context's package inspector host under `NPM_REGISTRY`. |
-| `createRepositoryLocator(hosts?)` · `repositoryLocator` | `locate(url, directory?)` → `RepositoryLocation \| null`, `webOf(location)`, `rawUrlOf(location, file)`. |
+| `createRepositoryLocator(hosts?)` · `repositoryLocator` | `locate(url, directory?)` → `RepositoryLocation \| null`, `webOf(location)`, `rawUrlOf(location, file)`, `docsPages(repository)` (raw docs/examples index pages). |
+| `NPM_SEARCH_*`, `NPM_ADVISORIES_*`, `NPM_MALICIOUS_CWE`, `NPM_MAX_VERSIONS_BYTES`, `NPM_ABBREVIATED_ACCEPT`, `NPM_DOCUMENT_CACHE_*`, `NPM_MAX_TARBALL_BYTES`, `NPM_REPOSITORY_DOCS_FILES`, `BUN_DEFAULT_TRUSTED_DEPENDENCIES` | Search, advisories, version lists, archives, docs pages, trusted install-script names. |
 | `RepositoryHost` | `github`, `gitlab`. |
 | `NPM_REGISTRY`, `NPM_REGISTRY_URL`, `NPM_DOWNLOADS_URL`, `NPM_PACKAGE_PAGE_URL`, `NPM_DOWNLOADS_PERIOD` | The registry id, npm's hosts and the counted period (`last-week`). |
 | `NPM_BULK_LIMIT`, `NPM_BULK_CONCURRENCY`, `NPM_SCOPED_CONCURRENCY`, `NPM_RETRIES`, `NPM_RETRY_STATUSES`, `NPM_RETRY_BACKOFF`, `NPM_RETRY_MAX_WAIT`, `NPM_TIMEOUT` | Request pacing: 128 names a bulk call, 2 calls in flight, retry policy, 10 s timeout. |

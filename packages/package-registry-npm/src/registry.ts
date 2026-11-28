@@ -1,16 +1,19 @@
-import { packageNameHelper, PackageRegistryError } from '@owlmeans/package-inspector'
-import type { PackageRepository } from '@owlmeans/package-inspector'
+import { createPackageHttp, packageNameHelper, PackageRegistryError } from '@owlmeans/package-inspector'
+import type { PackageDocument, PackageRepository } from '@owlmeans/package-inspector'
 import {
-  NPM_BULK_CONCURRENCY, NPM_BULK_LIMIT, NPM_CACHE_SIZE, NPM_CACHE_TTL, NPM_DOWNLOADS_PERIOD, NPM_DOWNLOADS_URL,
-  NPM_MAX_DOCUMENT_BYTES, NPM_MAX_NEIGHBOURS, NPM_MAX_README_CHARS, NPM_README_FILES, NPM_MAX_SCOPED_LOOKUPS, NPM_MAX_SMALL_BYTES,
-  NPM_MAX_VARIANTS, NPM_REGISTRY, NPM_REGISTRY_URL, NPM_RETRIES, NPM_SCOPED_CONCURRENCY, NPM_TIMEOUT, NPM_USER_AGENT,
+  BUN_DEFAULT_TRUSTED_DEPENDENCIES, NPM_BULK_CONCURRENCY, NPM_BULK_LIMIT, NPM_CACHE_SIZE, NPM_CACHE_TTL, NPM_DOWNLOADS_PERIOD,
+  NPM_DOWNLOADS_URL, NPM_MAX_DOCUMENT_BYTES, NPM_MAX_NEIGHBOURS, NPM_MAX_README_CHARS, NPM_MAX_SCOPED_LOOKUPS, NPM_MAX_SMALL_BYTES,
+  NPM_MAX_TARBALL_BYTES, NPM_MAX_VARIANTS, NPM_MAX_VERSIONS_BYTES, NPM_README_FILES, NPM_REGISTRY, NPM_REGISTRY_URL, NPM_RETRIES,
+  NPM_RETRY_BACKOFF, NPM_RETRY_MAX_WAIT, NPM_RETRY_STATUSES, NPM_SCOPED_CONCURRENCY, NPM_SEARCH_SIZE, NPM_TIMEOUT, NPM_USER_AGENT,
 } from './consts.js'
+import { createNpmAdvisories } from './registry/advisories.js'
+import { createNpmDocuments } from './registry/documents.js'
 import { createNpmFactsMapper } from './registry/facts.js'
-import { createNpmHttp } from './registry/http.js'
-import type { NpmDocument } from './registry/types.local.js'
+import { createNpmReleases } from './registry/releases.js'
+import { createNpmSearch } from './registry/search.js'
 import { createRepositoryLocator } from './repository.js'
 import type { NpmRegistry, NpmRegistryOptions } from './types.js'
-import type { NpmDownloadsBulk, NpmDownloadsPoint, NpmPackument, NpmVersion } from './types.local.js'
+import type { NpmDownloadsBulk, NpmDownloadsPoint, NpmVersion } from './types.local.js'
 
 /**
  * The npm registry behind the package inspector's port, over the injected `fetch`:
@@ -26,6 +29,13 @@ import type { NpmDownloadsBulk, NpmDownloadsPoint, NpmPackument, NpmVersion } fr
  *   surface them: it answers `loadsh` without `lodash`.
  * - `repositoryManifest` — the repository's own `package.json` at its default branch on GitHub or
  *   GitLab, at the declared `directory`.
+ * - `search` — npm's search API (`/-/v1/search`), weekly downloads and dependents included.
+ * - `versions` — every version with its date, deprecation and install hooks from the full packument
+ *   read up to `maxVersionsBytes` (shared with `manifest` for a minute); past it, the abbreviated
+ *   document without dates (`partial`).
+ * - `advisories` — npm's bulk advisories, one version of a name per call, ids normalised to GHSA.
+ * - `tarball` — a release's archive from the registry's own host, ≤ `maxTarballBytes`, its sha512
+ *   integrity verified.
  *
  * A 404 is `null` everywhere; any other failure throws `PackageRegistryError`.
  */
@@ -37,22 +47,23 @@ export const createNpmRegistry = (options: NpmRegistryOptions = {}): NpmRegistry
   const maxVariants = options.maxVariants ?? NPM_MAX_VARIANTS
   const maxScopedLookups = options.maxScopedLookups ?? NPM_MAX_SCOPED_LOOKUPS
   const cacheTtl = options.cacheTtlMs ?? NPM_CACHE_TTL
-  const http = createNpmHttp({
+  const http = createPackageHttp({
     fetch: options.fetch, timeoutMs: options.timeoutMs ?? NPM_TIMEOUT, userAgent: options.userAgent ?? NPM_USER_AGENT,
-    retries: options.retries ?? NPM_RETRIES,
+    retries: options.retries ?? NPM_RETRIES, error: message => new PackageRegistryError(message), scope: 'package-registry-npm',
+    retryStatuses: NPM_RETRY_STATUSES, backoffMs: NPM_RETRY_BACKOFF, maxWaitMs: NPM_RETRY_MAX_WAIT,
   })
   const locator = createRepositoryLocator(options.repositoryHosts)
   const maxReadmeChars = options.maxReadmeChars ?? NPM_MAX_README_CHARS
   const mapper = createNpmFactsMapper({ locator, maxReadmeChars })
+  const documents = createNpmDocuments({ http, registryUrl, cacheBytes: maxDocumentBytes })
+  const releases = createNpmReleases({
+    http, documents, mapper, registryUrl, maxVersionsBytes: Math.max(options.maxVersionsBytes ?? NPM_MAX_VERSIONS_BYTES, maxDocumentBytes),
+    maxTarballBytes: options.maxTarballBytes ?? NPM_MAX_TARBALL_BYTES,
+  })
+  const { advisories } = createNpmAdvisories({ http, registryUrl })
+  const { search } = createNpmSearch({ http, registryUrl, size: options.searchSize ?? NPM_SEARCH_SIZE })
   const counts = new Map<string, { count: number | null, at: number }>()
-
-  /** `@scope/name` as one path segment of the registry (`@scope%2fname`) or as two (`@scope/name`). */
-  const pathOf = (name: string, separator: '%2f' | '/'): string => {
-    const slash = name.indexOf('/')
-    return name.startsWith('@') && slash > 1
-      ? `@${encodeURIComponent(name.slice(1, slash))}${separator}${encodeURIComponent(name.slice(slash + 1))}`
-      : encodeURIComponent(name)
-  }
+  const pathOf = documents.pathOf
 
   /** A name a downloads URL can carry; a comma would split a bulk list. */
   const askable = (name: string): boolean => /^@?[A-Za-z0-9._~-]+(?:\/[A-Za-z0-9._~-]+)?$/.test(name)
@@ -153,7 +164,7 @@ export const createNpmRegistry = (options: NpmRegistryOptions = {}): NpmRegistry
   const manifest: NpmRegistry['manifest'] = async raw => {
     const name = raw.trim()
     const label = `${NPM_REGISTRY}:packument:${name}`
-    const document = await http.json<NpmPackument>(`${registryUrl}/${pathOf(name, '%2f')}`, label, maxDocumentBytes)
+    const document = await documents.packument(name, maxDocumentBytes)
     if (document == null) {
       return null
     }
@@ -179,7 +190,7 @@ export const createNpmRegistry = (options: NpmRegistryOptions = {}): NpmRegistry
   }
 
   /** The repository's readme at the package's directory; `null` when there is none or the host fails. */
-  const repositoryReadme = async (repository: PackageRepository): Promise<NpmDocument<string> | null> => {
+  const repositoryReadme = async (repository: PackageRepository): Promise<PackageDocument<string> | null> => {
     const location = locator.locate(repository.url, repository.directory)
     if (location == null) {
       return null
@@ -230,5 +241,8 @@ export const createNpmRegistry = (options: NpmRegistryOptions = {}): NpmRegistry
     return { name: body.name.trim(), root: body.private === true || body.workspaces != null }
   }
 
-  return { id: NPM_REGISTRY, manifest, downloads, neighbours, repositoryManifest }
+  return {
+    id: NPM_REGISTRY, manifest, downloads, neighbours, repositoryManifest, search, versions: releases.versions, advisories,
+    tarball: releases.tarball, trustedInstallScripts: Object.freeze([...options.trustedInstallScripts ?? BUN_DEFAULT_TRUSTED_DEPENDENCIES]),
+  }
 }

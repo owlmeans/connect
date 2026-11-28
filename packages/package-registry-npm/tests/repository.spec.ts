@@ -38,4 +38,20 @@ describe('@owlmeans/package-registry-npm — repository locator', () => {
     expect(locator.rawUrlOf(project, 'README.md')).toBe('http://127.0.0.1:1/gitlab/group/project/-/raw/HEAD/README.md')
     expect(repositoryLocator.rawUrlOf(project, 'package.json')).toBe('https://gitlab.com/group/project/-/raw/HEAD/package.json')
   })
+
+  test('documentation index pages: the package directory first, then the root; none for another host', () => {
+    expect(repositoryLocator.docsPages({ url: 'git+https://github.com/vitejs/vite.git', directory: 'packages/vite' })).toEqual([
+      'https://raw.githubusercontent.com/vitejs/vite/HEAD/packages/vite/docs/README.md',
+      'https://raw.githubusercontent.com/vitejs/vite/HEAD/packages/vite/docs/index.md',
+      'https://raw.githubusercontent.com/vitejs/vite/HEAD/packages/vite/examples/README.md',
+      'https://raw.githubusercontent.com/vitejs/vite/HEAD/docs/README.md',
+      'https://raw.githubusercontent.com/vitejs/vite/HEAD/docs/index.md',
+      'https://raw.githubusercontent.com/vitejs/vite/HEAD/examples/README.md',
+    ])
+    expect(repositoryLocator.docsPages({ url: 'https://gitlab.com/group/project' })).toEqual([
+      'https://gitlab.com/group/project/-/raw/HEAD/docs/README.md', 'https://gitlab.com/group/project/-/raw/HEAD/docs/index.md',
+      'https://gitlab.com/group/project/-/raw/HEAD/examples/README.md',
+    ])
+    expect(repositoryLocator.docsPages({ url: 'https://bitbucket.org/a/b' })).toEqual([])
+  })
 })

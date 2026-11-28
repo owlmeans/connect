@@ -2,7 +2,7 @@ import { AppType, makeBasicContext } from '@owlmeans/context'
 import type { BasicConfig, BasicContext } from '@owlmeans/context'
 import { makeGates } from '@owlmeans/test'
 import type { NpmRegistryOptions } from '../src/index.js'
-import { bigPackument, DOWNLOADS, LATEST, PACKUMENTS, REPOSITORY_FILES } from './fixtures.js'
+import { ABBREVIATED, bigPackument, BULK_ADVISORIES, DOWNLOADS, LATEST, PACKUMENTS, REPOSITORY_FILES, SEARCH, TARBALL } from './fixtures.js'
 
 export const gates = makeGates({ live: ['PACKAGE_REGISTRY_NPM_LIVE'] })
 
@@ -11,6 +11,8 @@ export interface StandIn {
   options: NpmRegistryOptions
   /** Every request served, as its decoded path. */
   calls: string[]
+  /** The JSON bodies of every POST, in order. */
+  posts: unknown[]
   stop: () => void
 }
 
@@ -23,12 +25,58 @@ const json = (body: unknown, status = 200, headers: Record<string, string> = {})
  * own shapes: the bulk map with `null`s, the single-name shape, 404s, the 128-name bulk limit, no
  * scoped names in bulk. `flaky` answers 503, `slow` answers late, `garbage` is not JSON, `big-*` are
  * past a small cap (`big-stream` streamed without a length) and `throttled-once` is throttled once.
+ * The registry also answers search, the bulk advisories POST (one version of a name, as npm filters),
+ * abbreviated documents (for the corgi `accept`), version documents and archives (`{base}` in a
+ * `dist.tarball` is this server).
  */
 export const startStandIn = (): StandIn => {
   const calls: string[] = []
+  const posts: unknown[] = []
   let throttled = false
+  let base = ''
 
-  const registry = (rest: string): Response | Promise<Response> => {
+  const withBase = (document: unknown): Response => json(JSON.parse(JSON.stringify(document).replaceAll('{base}', base)))
+
+  const advisories = async (request: Request): Promise<Response> => {
+    const body = await request.json() as Record<string, string[]>
+    posts.push(body)
+    return json(Object.fromEntries(Object.entries(body).flatMap(([name, versions]) => {
+      const found = versions.flatMap(version => BULK_ADVISORIES[name]?.[version] ?? [])
+      return found.length > 0 ? [[name, found]] : []
+    })))
+  }
+
+  const extra = (rest: string, request: Request): Response | Promise<Response> | null => {
+    if (rest === '-/v1/search') {
+      const url = new URL(request.url)
+      return url.searchParams.get('text') === 'excel workbook' ? json(SEARCH) : json({ objects: [], total: 0 })
+    }
+    if (rest === '-/npm/v1/security/advisories/bulk' && request.method === 'POST') {
+      return advisories(request)
+    }
+    const archive = /^(.+)\/-\/(.+\.tgz)$/.exec(rest)
+    if (archive != null) {
+      return archive[2] === 'acme-releases-1.3.0.tgz' || archive[2] === 'acme-releases-1.1.0.tgz' || archive[2] === 'acme-releases-1.0.0.tgz'
+        ? new Response(TARBALL, { headers: { 'content-type': 'application/octet-stream' } })
+        : new Response('', { status: 404 })
+    }
+    const versioned = /^((?:@[^/]+\/)?[^/@]+)\/(\d[^/]*)$/.exec(rest)
+    if (versioned != null) {
+      const document = (PACKUMENTS[versioned[1]]?.versions as Record<string, unknown> | undefined)?.[versioned[2]]
+      return document != null ? withBase(document) : json({ error: 'version not found' }, 404)
+    }
+    if (request.headers.get('accept') === 'application/vnd.npm.install-v1+json') {
+      if (ABBREVIATED[rest] != null) return json(ABBREVIATED[rest])
+      if (rest === 'big-stream') return json(bigPackument(rest))
+    }
+    return null
+  }
+
+  const registry = (rest: string, request: Request): Response | Promise<Response> => {
+    const special = extra(rest, request)
+    if (special != null) {
+      return special
+    }
     const latest = rest.endsWith('/latest')
     const name = latest ? rest.slice(0, -'/latest'.length) : rest
     if (latest) {
@@ -53,7 +101,7 @@ export const startStandIn = (): StandIn => {
       }
     }
 
-    return PACKUMENTS[name] != null ? json(PACKUMENTS[name]) : json({ error: 'Not found' }, 404)
+    return PACKUMENTS[name] != null ? withBase(PACKUMENTS[name]) : json({ error: 'Not found' }, 404)
   }
 
   const downloads = (rest: string): Response => {
@@ -91,7 +139,7 @@ export const startStandIn = (): StandIn => {
       const [, area, ...parts] = path.split('/')
       const rest = parts.join('/')
       switch (area) {
-        case 'registry': return registry(rest)
+        case 'registry': return registry(rest, request)
         case 'api': return downloads(rest)
         case 'github':
         case 'gitlab': return raw(area, rest)
@@ -99,7 +147,7 @@ export const startStandIn = (): StandIn => {
       return new Response('', { status: 404 })
     },
   })
-  const base = `http://127.0.0.1:${server.port}`
+  base = `http://127.0.0.1:${server.port}`
 
   return {
     options: {
@@ -109,6 +157,7 @@ export const startStandIn = (): StandIn => {
       timeoutMs: 2_000,
     },
     calls,
+    posts,
     stop: () => { void server.stop(true) },
   }
 }

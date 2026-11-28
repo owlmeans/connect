@@ -1,9 +1,10 @@
-import type { PackageInspectorOptions, PackageRegistry } from '@owlmeans/package-inspector'
+import type {
+  PackageCoordinate, PackageAdvisory, PackageFetch, PackageInspectorOptions, PackageRegistry, PackageSearchOptions, PackageSearchResult,
+  PackageTarball, PackageVersions,
+} from '@owlmeans/package-inspector'
 
 /** The one call the adapter makes — `fetch`, or a stand-in a test injects. */
-export interface NpmFetch {
-  (url: string, init: RequestInit): Promise<Response>
-}
+export interface NpmFetch extends PackageFetch {}
 
 /** Where repository manifests are read from — the public hosts unless a test points elsewhere. */
 export interface NpmRepositoryHosts {
@@ -39,9 +40,23 @@ export interface NpmRegistryOptions {
   maxReadmeChars?: number
   /** Default `NPM_CACHE_TTL`; `0` disables the download count cache. */
   cacheTtlMs?: number
+  /** The packument read for `versions`. Default `NPM_MAX_VERSIONS_BYTES`. */
+  maxVersionsBytes?: number
+  /** The largest archive `tarball` reads. Default `NPM_MAX_TARBALL_BYTES`. */
+  maxTarballBytes?: number
+  /** Default `NPM_SEARCH_SIZE`. */
+  searchSize?: number
+  /** Names whose install hooks are trusted. Default `BUN_DEFAULT_TRUSTED_DEPENDENCIES`. */
+  trustedInstallScripts?: readonly string[]
 }
 
-/** The npm registry behind `@owlmeans/package-inspector`'s port. */
-export interface NpmRegistry extends PackageRegistry {}
+/** The npm registry behind `@owlmeans/package-inspector`'s port — every optional member implemented. */
+export interface NpmRegistry extends PackageRegistry {
+  search: (text: string, options?: PackageSearchOptions) => Promise<PackageSearchResult[]>
+  versions: (name: string) => Promise<PackageVersions | null>
+  advisories: (batch: PackageCoordinate[]) => Promise<PackageAdvisory[]>
+  tarball: (name: string, version: string) => Promise<PackageTarball | null>
+  trustedInstallScripts: readonly string[]
+}
 
 export interface AppendNpmRegistryOptions extends NpmRegistryOptions, Omit<PackageInspectorOptions, 'registry'> {}

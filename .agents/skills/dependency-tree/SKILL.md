@@ -17,6 +17,7 @@ package a connect package names must be listed explicitly in the root `workspace
 | `captcha-recaptcha` | `auth`, `captcha`, `config`, `context`, `log` |
 | `llm-reader-google-drive` | `error`, `llm-reader`, `log` |
 | `mailer-mailgun` | `context`, `error`, `mailer`, `server-context` |
+| `package-advisories-osv`, `package-insights-depsdev` | `package-inspector` |
 | `package-registry-npm` | `context`, `log`, `package-inspector` |
 | `server-payment-stripe` | `config`, `log`, `payment`, `server-api`, `server-payment` |
 | `web-captcha-recaptcha` | `web-captcha` |

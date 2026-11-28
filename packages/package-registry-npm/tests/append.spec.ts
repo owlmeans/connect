@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test'
-import { ensurePackageInspectorService, PackageReason, PackageVerdictKind } from '@owlmeans/package-inspector'
+import { ensurePackageInspectorService, PackagePolicy, PackageReason, PackageVerdictKind } from '@owlmeans/package-inspector'
 import { appendNpmRegistry, NPM_REGISTRY } from '../src/index.js'
 import { makeTestCtx, startStandIn } from './context.js'
 
@@ -22,5 +22,23 @@ describe('@owlmeans/package-registry-npm — appendNpmRegistry', () => {
       PackageVerdictKind.Suspicious, [PackageReason.Young, PackageReason.LowDownloads, PackageReason.InstallScripts, PackageReason.NoRepository],
     ])
     expect([missing.verdict, missing.reasons, missing.lookalikeOf]).toEqual([PackageVerdictKind.Unknown, [PackageReason.NotFound], 'lodash'])
+  })
+
+  test('the install policy passes through: the registry\'s own advisories and version list feed it', async () => {
+    const context = appendNpmRegistry(makeTestCtx(), {
+      ...standIn.options, policy: 'install', minReleaseAgeDays: 7, now: () => Date.parse('2026-11-27T12:00:00Z'),
+    })
+    const inspector = ensurePackageInspectorService(context).get(NPM_REGISTRY)
+    expect(inspector?.policy).toBe(PackagePolicy.Install)
+
+    const verdict = await inspector!.inspect('acme-releases')
+    // 1.1.0 carries a moderate advisory, 1.0.1 is deprecated, 1.0.0 a malware advisory; the undated
+    // 1.2.0–1.4.0 are above the latest and never considered.
+    expect(verdict.verdict).toBe(PackageVerdictKind.Suspicious)
+    expect(verdict.reasons.slice(0, 2)).toEqual([PackageReason.Malicious, PackageReason.Vulnerable])
+    expect(verdict.install?.considered).toEqual([
+      { version: '1.1.0', published: '2026-11-20T00:00:00.000Z', advisories: ['npm:43'] },
+      { version: '1.0.0', published: '2024-01-01T00:00:00.000Z', advisories: ['GHSA-mmmm-2222-3333'] },
+    ])
   })
 })

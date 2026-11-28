@@ -97,3 +97,95 @@ export const REPOSITORY_FILES: Record<string, string> = {
   'gitlab:acme/platform/package.json': JSON.stringify({ name: 'acme-platform', private: true, workspaces: ['packages/*'] }),
   'gitlab:acme/platform/packages/widgets/package.json': JSON.stringify({ name: '@acme/widgets', version: '2.0.0' }),
 }
+
+/** The bytes of `acme-releases@1.1.0`'s archive (any bytes: only their digest is checked). */
+export const TARBALL = Bun.gzipSync(new TextEncoder().encode('package/package.json\u0000{"name":"acme-releases","version":"1.1.0"}'))
+
+const sri = (bytes: Uint8Array): string => `sha512-${new Bun.CryptoHasher('sha512').update(bytes).digest('base64')}`
+
+/** `{base}` in a `dist.tarball` is the stand-in's own address, filled in when it serves the document. */
+const releaseVersion = (version: string, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
+  name: 'acme-releases', version, license: 'MIT',
+  dist: { tarball: `{base}/registry/acme-releases/-/acme-releases-${version}.tgz`, integrity: sri(TARBALL), shasum: 'x' },
+  ...extra,
+})
+
+/** Invented: a package with dated versions, a deprecated one, a prerelease, install hooks and archives. */
+PACKUMENTS['acme-releases'] = {
+  name: 'acme-releases', 'dist-tags': { latest: '1.1.0', next: '2.0.0-rc.1' },
+  time: {
+    created: '2024-01-01T00:00:00.000Z', modified: '2026-11-20T00:00:00.000Z', '1.0.0': '2024-01-01T00:00:00.000Z',
+    '1.0.1': '2024-06-01T00:00:00.000Z', '1.1.0': '2026-11-20T00:00:00.000Z', '2.0.0-rc.1': '2026-11-25T00:00:00.000Z',
+  },
+  versions: {
+    '1.0.0': releaseVersion('1.0.0', { scripts: { postinstall: 'node setup.js' } }),
+    '1.0.1': releaseVersion('1.0.1', { deprecated: 'use 1.1.0' }),
+    '1.1.0': releaseVersion('1.1.0'),
+    '1.2.0': releaseVersion('1.2.0', { dist: { tarball: 'https://elsewhere.example/acme-releases-1.2.0.tgz', integrity: sri(TARBALL) } }),
+    '1.3.0': releaseVersion('1.3.0', { dist: { tarball: '{base}/registry/acme-releases/-/acme-releases-1.3.0.tgz', integrity: 'sha512-AAAA' } }),
+    '1.4.0': releaseVersion('1.4.0', { dist: { tarball: '{base}/registry/acme-releases/-/acme-releases-1.4.0.tgz', shasum: 'x' } }),
+    '2.0.0-rc.1': releaseVersion('2.0.0-rc.1'),
+  },
+  description: 'Releases', repository: { type: 'git', url: 'git+https://github.com/acme/releases.git' }, license: 'MIT',
+}
+
+/** The abbreviated documents of the packuments too large to read whole (`big-stream` has none small enough). */
+export const ABBREVIATED: Record<string, Record<string, unknown>> = {
+  'big-package': {
+    name: 'big-package', 'dist-tags': { latest: '9.9.9' }, modified: '2026-11-01T00:00:00.000Z',
+    versions: {
+      '9.9.8': { name: 'big-package', version: '9.9.8', deprecated: 'old' },
+      '9.9.9': { name: 'big-package', version: '9.9.9', hasInstallScript: true },
+      '10.0.0-beta.1': { name: 'big-package', version: '10.0.0-beta.1' },
+    },
+  },
+}
+
+/** npm's bulk advisories answers, by name and version: `xlsx` as npm answered on 2026-11-27, `acme-*` invented. */
+export const BULK_ADVISORIES: Record<string, Record<string, Array<Record<string, unknown>>>> = {
+  xlsx: {
+    '0.18.5': [
+      {
+        id: 1108110, url: 'https://github.com/advisories/GHSA-4r6h-8v6p-xvw6', title: 'Prototype Pollution in sheetJS', severity: 'high',
+        vulnerable_versions: '<0.19.3', cwe: ['CWE-1321'], cvss: { score: 7.8, vectorString: 'CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H' },
+      },
+      {
+        id: 1108111, url: 'https://github.com/advisories/GHSA-5pgg-2g8v-p4x9', title: 'SheetJS Regular Expression Denial of Service (ReDoS)',
+        severity: 'high', vulnerable_versions: '<0.20.2', cwe: ['CWE-1333'], cvss: { score: 7.5, vectorString: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H' },
+      },
+    ],
+  },
+  'acme-releases': {
+    '1.0.0': [{ id: 42, url: 'https://github.com/advisories/GHSA-mmmm-2222-3333', title: 'Malicious Package in acme-releases', severity: 'critical', cwe: ['CWE-506'] }],
+    '1.1.0': [{ id: 43, url: 'https://www.npmjs.com/advisories/43', title: 'Moderate flaw', severity: 'moderate', vulnerable_versions: '>=1.1.0' }],
+  },
+}
+
+/** npm's search answer for "excel workbook" on 2026-11-27, trimmed. */
+export const SEARCH: Record<string, unknown> = {
+  objects: [
+    {
+      downloads: { monthly: 121_490_402, weekly: 28_166_187 }, dependents: '3127', searchScore: 702.0432,
+      package: {
+        name: 'exceljs', version: '4.4.0', description: 'Excel Workbook Manager - Read and Write xlsx and csv Files.', license: 'MIT',
+        date: '2023-10-19T19:49:55.669Z',
+        links: {
+          homepage: 'https://github.com/exceljs/exceljs#readme', repository: 'git+https://github.com/exceljs/exceljs.git',
+          bugs: 'https://github.com/exceljs/exceljs/issues', npm: 'https://www.npmjs.com/package/exceljs',
+        },
+      },
+      score: { final: 702.0432, detail: { popularity: 1, quality: 1, maintenance: 1 } },
+    },
+    {
+      downloads: { monthly: 4689, weekly: 1035 }, dependents: '3', searchScore: 541.5418,
+      package: {
+        name: 'react-excel-workbook', version: '0.0.4', description: 'An downloadable excel workbook react component', license: 'MIT',
+        date: '2017-06-15T15:34:43.979Z',
+        links: { homepage: 'https://github.com/ClearC2/react-excel-workbook', repository: 'git+https://github.com/ClearC2/react-excel-workbook.git', npm: 'https://www.npmjs.com/package/react-excel-workbook' },
+      },
+      score: { final: 541.5418, detail: { popularity: 1, quality: 1, maintenance: 1 } },
+    },
+    { package: { description: 'no name: dropped' } },
+  ],
+  total: 11126,
+}

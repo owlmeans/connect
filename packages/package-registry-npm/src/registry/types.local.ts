@@ -1,41 +1,9 @@
-import type { NpmFetch } from '../types.js'
-import type { PackageFacts } from '@owlmeans/package-inspector'
+import type {
+  PackageAdvisory, PackageCoordinate, PackageDocument, PackageFacts, PackageHttp, PackageSearchOptions, PackageSearchResult, PackageTarball,
+  PackageVersions,
+} from '@owlmeans/package-inspector'
 import type { RepositoryLocator } from '../repository/types.js'
-import type { NpmPackument, NpmVersion } from '../types.local.js'
-
-export interface NpmHttpOptions {
-  fetch?: NpmFetch
-  timeoutMs: number
-  userAgent: string
-  /** Retries of a throttled (429) or briefly unavailable (502–504) request. */
-  retries: number
-}
-
-/** A document read with a size cap. */
-export interface NpmDocument<T> {
-  /** The parsed document (`null` when a JSON one was cut at the cap), or the text read. */
-  body: T | null
-  /** Larger than the cap: the rest was never read. */
-  truncated: boolean
-}
-
-/** GET of JSON documents over the injected fetch, with a timeout and a size cap. */
-export interface NpmHttp {
-  /**
-   * The document at `url`; `null` for a 404. A throttled or briefly unavailable answer is retried
-   * after the server's `retry-after` (else a doubling backoff), at most `retries` times.
-   *
-   * @throws {PackageRegistryError} `<label>:<status>` for another failure status, `<label>:timeout`,
-   *   `<label>:unreachable`, `<label>:malformed` for a body that is not JSON.
-   */
-  json: <T>(url: string, label: string, maxBytes: number) => Promise<NpmDocument<T> | null>
-  /**
-   * The text at `url`, its first `maxBytes` when longer (`truncated`); `null` for a 404.
-   *
-   * @throws {PackageRegistryError} as `json` does.
-   */
-  text: (url: string, label: string, maxBytes: number) => Promise<NpmDocument<string> | null>
-}
+import type { NpmAbbreviated, NpmPackument, NpmVersion } from '../types.local.js'
 
 export interface NpmFactsOptions {
   locator: RepositoryLocator
@@ -49,4 +17,61 @@ export interface NpmFactsMapper {
    * from the latest version's own document alone (`partial`).
    */
   factsOf: (name: string, packument: NpmPackument | null, latest: NpmVersion | null) => PackageFacts
+  /** The install hooks one version runs: `preinstall`/`install`/`postinstall`, plus `install` for a `gypfile`. */
+  scriptsOf: (version: NpmVersion | undefined) => string[]
+}
+
+export interface NpmDocumentsOptions {
+  http: PackageHttp
+  registryUrl: string
+  /** Packuments read within this cap are kept for the next member (`NPM_DOCUMENT_CACHE_TTL`). */
+  cacheBytes: number
+}
+
+/** The registry's documents of one package, a packument read whole reused for a minute. */
+export interface NpmDocuments {
+  /** `@scope/name` as one path segment of the registry (`@scope%2fname`) or as two (`@scope/name`). */
+  pathOf: (name: string, separator: '%2f' | '/') => string
+  /** The full packument within `maxBytes`; `null` for a 404. */
+  packument: (name: string, maxBytes: number) => Promise<PackageDocument<NpmPackument> | null>
+  /** The abbreviated packument within `maxBytes`; `null` for a 404. */
+  abbreviated: (name: string, maxBytes: number) => Promise<PackageDocument<NpmAbbreviated> | null>
+  /** One version's document — from a kept packument, else its own; `null` when there is no such version. */
+  version: (name: string, version: string) => Promise<NpmVersion | null>
+}
+
+export interface NpmReleasesOptions {
+  http: PackageHttp
+  documents: NpmDocuments
+  mapper: NpmFactsMapper
+  registryUrl: string
+  maxVersionsBytes: number
+  maxTarballBytes: number
+}
+
+/** Version lists and archives. */
+export interface NpmReleases {
+  versions: (name: string) => Promise<PackageVersions | null>
+  tarball: (name: string, version: string) => Promise<PackageTarball | null>
+}
+
+export interface NpmAdvisoriesOptions {
+  http: PackageHttp
+  registryUrl: string
+}
+
+/** npm's bulk advisories, normalised. */
+export interface NpmAdvisoriesReader {
+  advisories: (batch: PackageCoordinate[]) => Promise<PackageAdvisory[]>
+}
+
+export interface NpmSearchOptions {
+  http: PackageHttp
+  registryUrl: string
+  size: number
+}
+
+/** npm's search API, normalised. */
+export interface NpmSearch {
+  search: (text: string, options?: PackageSearchOptions) => Promise<PackageSearchResult[]>
 }

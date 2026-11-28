@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 3,
+  "package": "@owlmeans/package-insights-depsdev",
+  "version": "0.2.4-rc.0",
+  "generatedAt": "2026-11-27T19:00:00.000Z",
+  "canonicalRepo": "https://github.com/owlmeans/connect",
+  "entries": [
+    {
+      "kind": "skill",
+      "name": "package-insights-depsdev",
+      "category": "package-specific",
+      "file": "skills/package-insights-depsdev/SKILL.md",
+      "canonicalPath": ".agents/skills/package-insights-depsdev/SKILL.md"
+    }
+  ]
+}

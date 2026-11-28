@@ -43,6 +43,58 @@ export const NPM_MAX_DOCUMENT_BYTES = 4 * 1024 * 1024
 /** The cap of a version document, a downloads answer and a repository manifest. */
 export const NPM_MAX_SMALL_BYTES = 1024 * 1024
 
+/**
+ * The packument is read up to this many bytes for its version list (`versions`) — the full document
+ * carries every version's date; a larger one is read through the abbreviated document (no dates).
+ */
+export const NPM_MAX_VERSIONS_BYTES = 48 * 1024 * 1024
+
+/** The media type of npm's abbreviated packument — versions, dist and deprecation, no dates or readme. */
+export const NPM_ABBREVIATED_ACCEPT = 'application/vnd.npm.install-v1+json'
+
+/** How long a packument read whole (within `maxDocumentBytes`) is reused by the next member, in ms. */
+export const NPM_DOCUMENT_CACHE_TTL = 60_000
+
+/** The most packuments kept for reuse. */
+export const NPM_DOCUMENT_CACHE_SIZE = 8
+
+/** npm's search API: `<registry>/-/v1/search?text=…&size=…`. */
+export const NPM_SEARCH_PATH = '/-/v1/search'
+
+/** How many results `search` returns by default. */
+export const NPM_SEARCH_SIZE = 20
+
+/** The most results npm's search answers in one call. */
+export const NPM_SEARCH_MAX_SIZE = 250
+
+/** npm's bulk advisories API: `POST <registry>/-/npm/v1/security/advisories/bulk` with `{ "<name>": ["<version>"] }`. */
+export const NPM_ADVISORIES_PATH = '/-/npm/v1/security/advisories/bulk'
+
+/** The most names one bulk advisories call carries. */
+export const NPM_ADVISORIES_BATCH = 100
+
+/** The CWE npm (GitHub) advisories mark malware with — "Embedded Malicious Code". */
+export const NPM_MALICIOUS_CWE = 'CWE-506'
+
+/** A release archive larger than this is refused by `tarball`. */
+export const NPM_MAX_TARBALL_BYTES = 16 * 1024 * 1024
+
+/**
+ * Packages Bun runs install scripts for by default — a short, vendored excerpt of Bun's default
+ * trusted dependencies, each name checked present in
+ * https://github.com/oven-sh/bun/blob/main/src/install/default-trusted-dependencies.txt
+ * (revision fee33bce9c99, 2026-11-20). Only names on that list may stand here; keep it short.
+ */
+export const BUN_DEFAULT_TRUSTED_DEPENDENCIES: readonly string[] = Object.freeze([
+  '@discordjs/opus', '@prisma/client', '@prisma/engines', '@sentry/profiling-node', '@serialport/bindings-cpp', 'argon2', 'bcrypt',
+  'better-sqlite3', 'bufferutil', 'canvas', 'cpu-features', 'cypress', 'deasync', 'electron', 'esbuild', 'isolated-vm', 'keytar',
+  'leveldown', 'lmdb', 'msgpackr-extract', 'node-pty', 'node-sass', 'nx', 'prisma', 'puppeteer', 're2', 'sharp', 'sodium-native',
+  'sqlite3', 'ssh2', 'utf-8-validate', 'vue-demi', 'zeromq',
+])
+
+/** The documentation index pages read from a package's repository (its directory first, then the root). */
+export const NPM_REPOSITORY_DOCS_FILES: readonly string[] = Object.freeze(['docs/README.md', 'docs/index.md', 'examples/README.md'])
+
 /** A readme longer than this is cut (`readmeTruncated`). */
 export const NPM_MAX_README_CHARS = 64_000
 

@@ -35,7 +35,9 @@ Each package has its own README and a canonical skill under [`.agents/skills`](.
 | [`mailer-mailgun`](packages/mailer-mailgun) | Mailgun HTTP API | `mailer` host (`appendMailgunMailer`) | A mail transport over Mailgun's HTTP API, attachments included |
 | [`web-gtm`](packages/web-gtm) | Google tag (Tag Manager, GA4, Google Ads) | `consent` signal host (`appendGoogleConsentMode`); `log` sink over `web-log` (`gtmAnalyticsPlugin`) | Consent Mode, the head snippet with its defaults before the loader, the tag-manager analytics sink, CSP hosts and cookie-policy disclosure |
 | [`llm-reader-google-drive`](packages/llm-reader-google-drive) | Google Drive | `llm-reader` sources (`createGoogleDriveSource` in `LlmReaderOptions.sources`) | Public folder, file and Docs links collected as files: keyless folder listing or Drive API v3, editor files exported |
-| [`package-registry-npm`](packages/package-registry-npm) | npm registry | `package-inspector` registry port (`createNpmRegistry`, `appendNpmRegistry`) | Packuments and readmes, bulk weekly downloads of a name's neighbours, the repository's own manifest name |
+| [`package-registry-npm`](packages/package-registry-npm) | npm registry | `package-inspector` registry port (`createNpmRegistry`, `appendNpmRegistry`) | Packuments and readmes, bulk weekly downloads of a name's neighbours, the repository's own manifest name, search, dated versions, bulk advisories, verified tarballs |
+| [`package-advisories-osv`](packages/package-advisories-osv) | OSV.dev | `package-inspector` advisories port (`createOsvAdvisories`) | GHSA advisories and OpenSSF malicious-package reports per package and release |
+| [`package-insights-depsdev`](packages/package-insights-depsdev) | deps.dev | `package-inspector` insights port (`createDepsDevInsights`) | Release publish dates, source repository, stars and OpenSSF Scorecard |
 
 ## Installation
 
