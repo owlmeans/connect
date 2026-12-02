@@ -1,6 +1,6 @@
 {
   "name": "@owlmeans/package-insights-depsdev",
-  "version": "0.2.4-rc.0",
+  "version": "0.2.6-alpha.0",
   "description": "deps.dev adapter for @owlmeans/package-inspector: a release's publish date, advisory keys and source repository, and the repository's stars and OpenSSF Scorecard.",
   "license": "MIT",
   "homepage": "https://owlmeans.com/docs/",
@@ -33,11 +33,11 @@
     }
   },
   "dependencies": {
-    "@owlmeans/package-inspector": "^0.2.4-rc.0"
+    "@owlmeans/package-inspector": "^0.2.6-alpha.0"
   },
   "devDependencies": {
-    "@owlmeans/dep-config": "^0.2.4-rc.0",
-    "@owlmeans/test": "^0.2.4-rc.0",
+    "@owlmeans/dep-config": "^0.2.6-alpha.0",
+    "@owlmeans/test": "^0.2.6-alpha.0",
     "@types/bun": "^1.4.4",
     "@types/node": "^26.6.5",
     "nodemon": "^3.1.14",

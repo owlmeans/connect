@@ -10,7 +10,7 @@ user-invocable: false
 **Layer:** Server (Node/Bun; any runtime with `fetch`)
 **Repo:** OwlMeans connect — the deps.dev half; the port, rules and policy are common's
 `@owlmeans/package-inspector`
-**Install:** `"@owlmeans/package-insights-depsdev": "^0.2.4-rc.0"` in `dependencies`
+**Install:** `"@owlmeans/package-insights-depsdev": "^0.2.6-alpha.0"` in `dependencies`
 
 ## Public API
 
@@ -38,13 +38,14 @@ Hand it to `createPackageInspector({ registry, advisories, insights, policy: 'in
 
 ## What each member reads
 
-- **`version`** — `GET /v3/systems/<system>/packages/<name>/versions/<version>`, each part encoded
-  whole (`@modelcontextprotocol%2Fsdk`): `publishedAt`, `advisoryKeys[].id` (deduplicated),
+- **`version`** — deps.dev's v3 version route (`GET /v3/systems/…`, with the system, the package
+  name and the version as its path segments), each part encoded whole (`@modelcontextprotocol%2Fsdk`): `publishedAt`, `advisoryKeys[].id` (deduplicated),
   `isDeprecated` → `deprecated`, `licenses`, a `verified` entry in `slsaProvenances` or
   `attestations` → `provenance: true`, `relatedProjects` → `projects` (`SOURCE_REPO` → `source`,
   `ISSUE_TRACKER` → `issues`, else `other`; `attested` unless `relationProvenance` is
   `UNVERIFIED_METADATA`).
-- **`project`** — `GET /v3/projects/<id>` with the id encoded whole (`github.com%2Fo%2Fr`):
+- **`project`** — deps.dev's v3 project route (the project id as its one path segment) with the id
+  encoded whole (`github.com%2Fo%2Fr`):
   `starsCount`, `forksCount`, `openIssuesCount`, `license`, `description`,
   `scorecard.overallScore` → `scorecard` (0–10).
 - A 404 is `null` (cached too); answers are cached `cacheTtlMs` per instance.

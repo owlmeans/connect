@@ -8,7 +8,7 @@ security advisories and the OpenSSF malicious-packages reports (`MAL-*`) — so 
 ## Installation
 
 ```sh
-bun add @owlmeans/package-advisories-osv@^0.2.4-rc.0 @owlmeans/package-inspector@^0.2.4-rc.0
+bun add @owlmeans/package-advisories-osv@^0.2.6-alpha.0 @owlmeans/package-inspector@^0.2.6-alpha.0
 ```
 
 ## Usage
@@ -37,3 +37,19 @@ const advisories = await createOsvAdvisories().query([{ name: 'xlsx', version: '
 ## License
 
 MIT
+
+<!-- owlmeans:agent-guidance:start -->
+## Agent guidance
+
+This package ships embedded agent skills under `agent-meta/`. After installing your
+`@owlmeans/*` packages, run the OwlMeans agent-skills installer to place them into
+your project's skill store (`.agents/skills/`):
+
+```sh
+npx @owlmeans/agent-skills@^0.2.6-alpha.0
+```
+
+The embedded files are version-matched to this package release. Do not edit them
+directly — they are regenerated on each publish. To contribute guidance edits,
+open a PR against the source monorepo.
+<!-- owlmeans:agent-guidance:end -->
