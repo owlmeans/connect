@@ -1,23 +1,25 @@
 # OwlMeans Connect
 
 The provider tier of OwlMeans: public provider plugins for the
-[OwlMeans Common](https://github.com/owlmeans/common) framework. Every package here integrates ONE
-external provider — a chat platform, reCAPTCHA, Stripe, Mailgun, the Google tag, Google Drive or the
-npm registry — and plugs into a provider-agnostic contract package of common. The packages are
-published to npm as `@owlmeans/*`, MIT-licensed, ESM and strict TypeScript, like common's.
+[OwlMeans Common](https://github.com/owlmeans/common) framework. Every package here integrates
+exactly one external provider and plugs into a provider-agnostic contract package of common. That
+provider is a chat platform, reCAPTCHA, Stripe, Mailgun, the Google tag, Google Drive, the npm
+registry, OSV.dev or deps.dev. The packages are published to npm as `@owlmeans/*`;
+`package-advisories-osv` and `package-insights-depsdev` are not published yet. Like common's
+packages, they are MIT-licensed, ESM and strict TypeScript.
 
 ## The split rule
 
-- **Common names no provider.** It holds the provider-agnostic contracts, hosts, UI and test
-  helpers, with no provider name in code, wire values, i18n or dependencies.
-- **Connect names one provider per package.** The provider's API calls, SDK, config records,
-  declaration helpers and config type augmentation live here.
-- **One direction.** Connect depends on common only; common never depends on connect.
-- **Explicit registration.** The contract package declares the provider interface and a host in the
-  context; a package here implements it and registers through `appendXxx(ctx)` or the host's options.
-  Importing a package registers nothing.
-- **Protocols and infrastructure stay in common.** The SMTP transport (`mailer-smtp`) and the
-  database, queue, storage and LLM drivers are not providers.
+- Common names no provider. It holds the provider-agnostic contracts, hosts, UI and test helpers,
+  with no provider name in code, wire values, i18n or dependencies.
+- Each Connect package names one provider and holds that provider's API calls, SDK, config records,
+  declaration helpers and config type augmentation.
+- Connect depends on common only; common never depends on connect.
+- Registration is explicit. The contract package declares the provider interface and a host in the
+  context. A package here implements that interface and registers through `appendXxx(ctx)` or the
+  host's options; importing a package registers nothing.
+- Protocols and infrastructure stay in common. The SMTP transport (`mailer-smtp`) and the database,
+  queue, storage and LLM drivers are not providers.
 
 ## Packages
 
@@ -36,8 +38,8 @@ Each package has its own README and a canonical skill under [`.agents/skills`](.
 | [`web-gtm`](packages/web-gtm) | Google tag (Tag Manager, GA4, Google Ads) | `consent` signal host (`appendGoogleConsentMode`); `log` sink over `web-log` (`gtmAnalyticsPlugin`) | Consent Mode, the head snippet with its defaults before the loader, the tag-manager analytics sink, CSP hosts and cookie-policy disclosure |
 | [`llm-reader-google-drive`](packages/llm-reader-google-drive) | Google Drive | `llm-reader` sources (`createGoogleDriveSource` in `LlmReaderOptions.sources`) | Public folder, file and Docs links collected as files: keyless folder listing or Drive API v3, editor files exported |
 | [`package-registry-npm`](packages/package-registry-npm) | npm registry | `package-inspector` registry port (`createNpmRegistry`, `appendNpmRegistry`) | Packuments and readmes, bulk weekly downloads of a name's neighbours, the repository's own manifest name, search, dated versions, bulk advisories, verified tarballs |
-| [`package-advisories-osv`](packages/package-advisories-osv) | OSV.dev | `package-inspector` advisories port (`createOsvAdvisories`) | GHSA advisories and OpenSSF malicious-package reports per package and release |
-| [`package-insights-depsdev`](packages/package-insights-depsdev) | deps.dev | `package-inspector` insights port (`createDepsDevInsights`) | Release publish dates, source repository, stars and OpenSSF Scorecard |
+| [`package-advisories-osv`](packages/package-advisories-osv) | OSV.dev | `package-inspector` advisories port (`createOsvAdvisories`) | GHSA advisories and OpenSSF malicious-package reports per package and release; not yet published to npm |
+| [`package-insights-depsdev`](packages/package-insights-depsdev) | deps.dev | `package-inspector` insights port (`createDepsDevInsights`) | Release publish dates, source repository, stars and OpenSSF Scorecard; not yet published to npm |
 
 ## Installation
 
@@ -54,8 +56,8 @@ prereleases publish under `next`. Pin a caret range, never a tag.
 
 ## Registration
 
-A provider is wired with one explicit call in the context factory. The Mailgun transport, from
-[`mailer-mailgun`](packages/mailer-mailgun):
+A provider is wired with one explicit call in the context factory. For example, the Mailgun
+transport from [`mailer-mailgun`](packages/mailer-mailgun):
 
 ```typescript
 import type { MailgunSettings } from '@owlmeans/mailer-mailgun'
@@ -76,7 +78,7 @@ import { appendMailgunMailer } from '@owlmeans/mailer-mailgun'
 appendMailgunMailer(context)
 ```
 
-Platform code keeps resolving the provider-agnostic host and never names the transport:
+Code that sends mail keeps resolving the provider-agnostic host and never names the transport:
 
 ```typescript
 import { MAILER_SERVICE } from '@owlmeans/mailer'
@@ -91,12 +93,15 @@ await context.service<MailerService>(MAILER_SERVICE).send({
 
 The other packages follow the same shape: a bot platform goes into `makeBotService({ platforms })`
 or `appendTelegramBotPlatform(context)`, Stripe into `appendStripeProvider(context)`, reCAPTCHA into
-`appendRecaptcha(context)` and `appendRecaptchaClient()`.
+`appendRecaptcha(context)` and `appendRecaptchaClient()`. Where a host takes a source as an option,
+pass the source to that host: Google Drive in `LlmReaderOptions.sources`, and OSV.dev and
+deps.dev as the `advisories` and `insights` of
+`appendNpmRegistry(context, { policy: 'install', advisories, insights })`.
 
 ## Agent guidance
 
 Every package ships version-matched agent skills in `agent-meta/`. After installing your
-`@owlmeans/*` packages, place them into your project's skill store (`.agents/skills/`):
+`@owlmeans/*` packages, place their skills in your project's skill store (`.agents/skills/`):
 
 ```sh
 npx @owlmeans/agent-skills@^0.2.4-rc.1
@@ -117,10 +122,10 @@ bun run build
 bun run test
 ```
 
-Root workspaces list every upstream common package explicitly. `packages/_tpl` is a private starter,
-excluded from the root commands and from releases.
+The root workspaces list every upstream common package explicitly. `packages/_tpl` is a private
+starter, excluded from the root commands and from releases.
 
 ## Issues and license
 
-Report issues at https://github.com/owlmeans/connect/issues. Every package is MIT-licensed — see
-[LICENSE](LICENSE).
+Report issues at https://github.com/owlmeans/connect/issues. Every package is MIT-licensed (see
+[LICENSE](LICENSE)).

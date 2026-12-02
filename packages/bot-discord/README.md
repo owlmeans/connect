@@ -31,6 +31,11 @@ import { appendDiscordBotPlatform } from '@owlmeans/bot-discord'
 appendDiscordBotPlatform(context)
 ```
 
+`APP_SECRET` is the deployment secret that seals every connection's stored credentials
+(AES-256-GCM); the service reads it when `secret` is left out, and without one no credentials can be
+saved. Discord delivers over the gateway, so this platform needs no hook URL and no public origin. See
+[`@owlmeans/server-bot`](https://github.com/owlmeans/common/tree/main/packages/server-bot).
+
 ## The platform
 
 | | |
@@ -57,6 +62,10 @@ The `bot-discord` skill covers every API call the plugin makes, its normalizatio
 - `@owlmeans/server-bot` — the bot runtime this plugs into (common)
 - `@owlmeans/bot` — the contract: the descriptor, connections, updates, the errors (common)
 - `@owlmeans/web-bot` — the panels that draw the descriptor (common)
+
+## License
+
+MIT — see the repository [LICENSE](https://github.com/owlmeans/connect/blob/main/LICENSE).
 
 <!-- owlmeans:agent-guidance:start -->
 ## Agent guidance

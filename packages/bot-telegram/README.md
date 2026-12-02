@@ -31,6 +31,15 @@ import { appendTelegramBotPlatform } from '@owlmeans/bot-telegram'
 appendTelegramBotPlatform(context)
 ```
 
+`APP_SECRET` is the deployment secret that seals every connection's stored credentials
+(AES-256-GCM); the service reads it when `secret` is left out, and without one no credentials can be
+saved. There is no origin setting: the hook URL is built from the public origin of the request that
+saves or verifies the connection (`x-forwarded-proto` + `x-forwarded-host`, else `host`), so reach the
+managing API through its public HTTPS address; `makeBotService({ hookUrl })` changes the URL built
+from that origin. Telegram's webhook is registered only on public HTTPS at port 443, 80, 88 or 8443;
+otherwise the connection long-polls. See
+[`@owlmeans/server-bot`](https://github.com/owlmeans/common/tree/main/packages/server-bot).
+
 ## The platform
 
 | | |
@@ -57,6 +66,10 @@ The `bot-telegram` skill covers every API call the plugin makes, its normalizati
 - `@owlmeans/server-bot` — the bot runtime this plugs into (common)
 - `@owlmeans/bot` — the contract: the descriptor, connections, updates, the errors (common)
 - `@owlmeans/web-bot` — the panels that draw the descriptor (common)
+
+## License
+
+MIT — see the repository [LICENSE](https://github.com/owlmeans/connect/blob/main/LICENSE).
 
 <!-- owlmeans:agent-guidance:start -->
 ## Agent guidance
