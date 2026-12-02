@@ -101,8 +101,8 @@ The package has one entry point; there are no subpath exports.
 
 - [`@owlmeans/package-inspector`](https://github.com/owlmeans/common/tree/main/packages/package-inspector) — the verdict engine, its rules, thresholds and context host
 - [`@owlmeans/web-research`](https://github.com/owlmeans/common/tree/main/packages/web-research) — package research and skills built on the inspector's verdicts
-- [`@owlmeans/package-advisories-osv`](../package-advisories-osv) — the OSV.dev advisories an install-policy inspector takes as `advisories` (not yet published to npm)
-- [`@owlmeans/package-insights-depsdev`](../package-insights-depsdev) — the deps.dev publish dates, repositories and Scorecard it takes as `insights` (not yet published to npm)
+- [`@owlmeans/package-advisories-osv`](../package-advisories-osv) — the OSV.dev advisories an install-policy inspector takes as `advisories`
+- [`@owlmeans/package-insights-depsdev`](../package-insights-depsdev) — the deps.dev publish dates, repositories and Scorecard it takes as `insights`
 
 The `package-registry-npm` skill covers the same adapter for agents.
 
