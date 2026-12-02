@@ -272,6 +272,10 @@ top-level functions delegating to `googleTagHelper`. Use the helper members.
 - [`@owlmeans/web-log`](https://github.com/owlmeans/common/tree/main/packages/web-log) — the consent gate `gtmAnalyticsPlugin` is built on
 - [`@owlmeans/astro`](https://github.com/owlmeans/common/tree/main/packages/astro) — stamps `headTag`'s strings in an Astro layout
 
+## License
+
+MIT — see the repository [LICENSE](https://github.com/owlmeans/connect/blob/main/LICENSE).
+
 <!-- owlmeans:agent-guidance:start -->
 ## Agent guidance
 

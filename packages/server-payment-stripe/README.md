@@ -89,7 +89,7 @@ this provider on it; `tests/golden.spec.ts` replays the golden records.
 
 ## License
 
-MIT
+MIT — see the repository [LICENSE](https://github.com/owlmeans/connect/blob/main/LICENSE).
 
 <!-- owlmeans:agent-guidance:start -->
 ## Agent guidance
