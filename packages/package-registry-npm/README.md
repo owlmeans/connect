@@ -35,7 +35,9 @@ const inspector = ensurePackageInspectorService(context).get(NPM_REGISTRY)
 ## Configuration
 
 `createNpmRegistry(options?)`; `appendNpmRegistry(ctx, options?)` takes the same options plus the
-inspector's `thresholds`, `concurrency` and `now`.
+inspector's own — `thresholds`, `concurrency`, `now`, `policy`, `advisories`, `insights`,
+`minReleaseAgeDays` and `licenses` — which it passes through; `trustedInstallScripts` sets the
+registry's list.
 
 | Option | Default | Purpose |
 |---|---|---|
@@ -60,9 +62,10 @@ inspector's `thresholds`, `concurrency` and `now`.
 - Every request carries a timeout and a byte cap (4 MiB packument, 1 MiB for a version document, a
   downloads answer or a repository manifest); a packument declared past its cap is not read.
 - Install scripts are reported by hook name only, never their commands.
-- A 404 is `null`; any other failure throws `PackageRegistryError`
-  (`npm:<packument|latest|downloads|repository|readme>:<subject>:<status|timeout|unreachable|malformed>`),
-  which the inspector turns into an `unknown` verdict — a throttled npm never yields `genuine`.
+- A 404 is `null`; any other failure throws `PackageRegistryError` (`npm:<request>:<subject>:<cause>` —
+  requests such as `packument`, `latest`, `downloads`, `search`, `advisories` or `tarball`; causes
+  such as an HTTP status, `timeout`, `unreachable`, `malformed` or `too-large`), which the inspector
+  turns into an `unknown` verdict — a throttled npm never yields `genuine`.
 - Repository manifests are read only from GitHub and GitLab, at `HEAD`; other hosts are `null`.
 - `tarball` reads an archive only from the registry's own host, capped, and verifies its sha512
   `dist.integrity`; a mismatch, a missing sha512 or a foreign host throws.
@@ -98,8 +101,14 @@ The package has one entry point; there are no subpath exports.
 
 - [`@owlmeans/package-inspector`](https://github.com/owlmeans/common/tree/main/packages/package-inspector) — the verdict engine, its rules, thresholds and context host
 - [`@owlmeans/web-research`](https://github.com/owlmeans/common/tree/main/packages/web-research) — package research and skills built on the inspector's verdicts
+- [`@owlmeans/package-advisories-osv`](../package-advisories-osv) — the OSV.dev advisories an install-policy inspector takes as `advisories`
+- [`@owlmeans/package-insights-depsdev`](../package-insights-depsdev) — the deps.dev publish dates, repositories and Scorecard it takes as `insights`
 
 The `package-registry-npm` skill covers the same adapter for agents.
+
+## License
+
+MIT — see the repository [LICENSE](https://github.com/owlmeans/connect/blob/main/LICENSE).
 
 <!-- owlmeans:agent-guidance:start -->
 ## Agent guidance

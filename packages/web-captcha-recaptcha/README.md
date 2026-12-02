@@ -69,7 +69,7 @@ const token = await client.execute(siteKey, 'inquiry')
 
 ## License
 
-MIT
+MIT — see the repository [LICENSE](https://github.com/owlmeans/connect/blob/main/LICENSE).
 
 <!-- owlmeans:agent-guidance:start -->
 ## Agent guidance
