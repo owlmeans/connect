@@ -97,6 +97,10 @@ The package has one entry point; there are no subpath exports.
 
 The `llm-reader-google-drive` skill covers the same source for agents.
 
+## License
+
+MIT — see the repository [LICENSE](https://github.com/owlmeans/connect/blob/main/LICENSE).
+
 <!-- owlmeans:agent-guidance:start -->
 ## Agent guidance
 

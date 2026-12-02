@@ -111,6 +111,10 @@ await context.service<MailerService>(MAILER_SERVICE).send({
 
 The `mailer-mailgun` skill covers the same transport for agents.
 
+## License
+
+MIT — see the repository [LICENSE](https://github.com/owlmeans/connect/blob/main/LICENSE).
+
 <!-- owlmeans:agent-guidance:start -->
 ## Agent guidance
 
