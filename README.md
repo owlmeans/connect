@@ -46,9 +46,9 @@ Each package has its own README and a canonical skill under [`.agents/skills`](.
 Install a provider package together with the common contract package it plugs into:
 
 ```sh
-bun add @owlmeans/mailer-mailgun@^0.2.4-rc.0 @owlmeans/mailer@^0.2.4-rc.0
+bun add @owlmeans/mailer-mailgun@^0.2.4 @owlmeans/mailer@^0.2.4
 # or
-npm install @owlmeans/mailer-mailgun@^0.2.4-rc.0 @owlmeans/mailer@^0.2.4-rc.0
+npm install @owlmeans/mailer-mailgun@^0.2.4 @owlmeans/mailer@^0.2.4
 ```
 
 Connect and common ship on one synchronized stable line, `0.2.3`, under npm's `latest` dist-tag;
@@ -104,7 +104,7 @@ Every package ships version-matched agent skills in `agent-meta/`. After install
 `@owlmeans/*` packages, place their skills in your project's skill store (`.agents/skills/`):
 
 ```sh
-npx @owlmeans/agent-skills@^0.2.4-rc.1
+npx @owlmeans/agent-skills@^0.2.4
 ```
 
 The embedded copies are regenerated from the canonical skills in [`.agents/skills`](.agents/skills)

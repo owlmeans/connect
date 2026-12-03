@@ -10,7 +10,7 @@ security advisories and the OpenSSF malicious-packages reports (`MAL-*`) — so 
 Not yet published to npm; the command applies from its first release:
 
 ```sh
-bun add @owlmeans/package-advisories-osv@^0.2.4-rc.0 @owlmeans/package-inspector@^0.2.4-rc.0
+bun add @owlmeans/package-advisories-osv@^0.2.4 @owlmeans/package-inspector@^0.2.4
 ```
 
 ## Usage
@@ -61,3 +61,19 @@ The `package-advisories-osv` skill covers the same adapter for agents.
 ## License
 
 MIT — see the repository [LICENSE](https://github.com/owlmeans/connect/blob/main/LICENSE).
+
+<!-- owlmeans:agent-guidance:start -->
+## Agent guidance
+
+This package ships embedded agent skills under `agent-meta/`. After installing your
+`@owlmeans/*` packages, run the OwlMeans agent-skills installer to place them into
+your project's skill store (`.agents/skills/`):
+
+```sh
+npx @owlmeans/agent-skills@^0.2.4
+```
+
+The embedded files are version-matched to this package release. Do not edit them
+directly — they are regenerated on each publish. To contribute guidance edits,
+open a PR against the source monorepo.
+<!-- owlmeans:agent-guidance:end -->

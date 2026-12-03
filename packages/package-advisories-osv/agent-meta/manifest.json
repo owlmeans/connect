@@ -1,9 +1,9 @@
 {
   "schemaVersion": 3,
   "package": "@owlmeans/package-advisories-osv",
-  "version": "0.2.4-rc.0",
-  "generatedAt": "2026-11-27T19:00:00.000Z",
-  "canonicalRepo": "https://github.com/owlmeans/connect",
+  "version": "0.2.4",
+  "generatedAt": "2026-12-03T17:24:00.643Z",
+  "canonicalRepo": "https://github.com/owlmeans/common",
   "entries": [
     {
       "kind": "skill",

@@ -9,7 +9,7 @@ user-invocable: false
 **Layer:** Server (Node/Bun; any runtime with `fetch`)
 **Repo:** OwlMeans connect — the OSV.dev half; the port, rules and policy are common's
 `@owlmeans/package-inspector`
-**Install:** `"@owlmeans/package-advisories-osv": "^0.2.4-rc.0"` in `dependencies`
+**Install:** `"@owlmeans/package-advisories-osv": "^0.2.4"` in `dependencies`
 
 ## Public API
 
