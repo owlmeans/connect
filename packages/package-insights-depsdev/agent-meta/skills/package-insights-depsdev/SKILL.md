@@ -38,14 +38,15 @@ Hand it to `createPackageInspector({ registry, advisories, insights, policy: 'in
 
 ## What each member reads
 
-- **`version`** — deps.dev v3 `GetVersion` (system, package name and version as path segments), each
-  part encoded whole (`@modelcontextprotocol%2Fsdk`): `publishedAt`, `advisoryKeys[].id` (deduplicated),
+- **`version`** calls deps.dev v3 `GetVersion` (`GET /v3/systems/…`). It encodes the system,
+  package name, and version as separate path segments (`@modelcontextprotocol%2Fsdk`).
+  It reads `publishedAt`, `advisoryKeys[].id` (deduplicated),
   `isDeprecated` → `deprecated`, `licenses`, a `verified` entry in `slsaProvenances` or
   `attestations` → `provenance: true`, `relatedProjects` → `projects` (`SOURCE_REPO` → `source`,
   `ISSUE_TRACKER` → `issues`, else `other`; `attested` unless `relationProvenance` is
   `UNVERIFIED_METADATA`).
-- **`project`** — deps.dev v3 `GetProject` with the project id as one path segment, encoded whole (`github.com%2Fo%2Fr`):
-  `starsCount`, `forksCount`, `openIssuesCount`, `license`, `description`,
+- **`project`** calls deps.dev v3 `GetProject` with the whole ID encoded as one path segment
+  (`github.com%2Fo%2Fr`). It reads `starsCount`, `forksCount`, `openIssuesCount`, `license`, `description`,
   `scorecard.overallScore` → `scorecard` (0–10).
 - A 404 is `null` (cached too); answers are cached `cacheTtlMs` per instance.
 

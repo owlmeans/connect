@@ -4,8 +4,7 @@ The provider tier of OwlMeans: public provider plugins for the
 [OwlMeans Common](https://github.com/owlmeans/common) framework. Every package here integrates
 exactly one external provider and plugs into a provider-agnostic contract package of common. That
 provider is a chat platform, reCAPTCHA, Stripe, Mailgun, the Google tag, Google Drive, the npm
-registry, OSV.dev or deps.dev. The packages are published to npm as `@owlmeans/*`;
-`package-advisories-osv` and `package-insights-depsdev` are not published yet. Like common's
+registry, OSV.dev or deps.dev. The packages are published to npm as `@owlmeans/*`. Like common's
 packages, they are MIT-licensed, ESM and strict TypeScript.
 
 ## The split rule
