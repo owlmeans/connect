@@ -7,6 +7,8 @@ repository's stars and OpenSSF Scorecard — what the inspector's `install` poli
 
 ## Installation
 
+The `0.2.6-alpha.0` prerelease is available on npm.
+
 ```sh
 bun add @owlmeans/package-insights-depsdev@^0.2.6-alpha.0 @owlmeans/package-inspector@^0.2.6-alpha.0
 ```

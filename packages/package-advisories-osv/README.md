@@ -7,6 +7,8 @@ security advisories and the OpenSSF malicious-packages reports (`MAL-*`) — so 
 
 ## Installation
 
+The `0.2.6-alpha.0` prerelease is available on npm.
+
 ```sh
 bun add @owlmeans/package-advisories-osv@^0.2.6-alpha.0 @owlmeans/package-inspector@^0.2.6-alpha.0
 ```
