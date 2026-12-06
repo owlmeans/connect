@@ -10,7 +10,7 @@ security advisories and the OpenSSF malicious-packages reports (`MAL-*`) — so 
 The `0.2.7-alpha.0` prerelease is available on npm.
 
 ```sh
-bun add @owlmeans/package-advisories-osv@^0.2.7-alpha.0 @owlmeans/package-inspector@^0.2.7-alpha.0
+bun add @owlmeans/package-advisories-osv@^0.2.8-rc.0 @owlmeans/package-inspector@^0.2.8-rc.0
 ```
 
 ## Usage
@@ -70,7 +70,7 @@ This package ships embedded agent skills under `agent-meta/`. After installing y
 your project's skill store (`.agents/skills/`):
 
 ```sh
-npx @owlmeans/agent-skills@^0.2.7-alpha.0
+npx @owlmeans/agent-skills@^0.2.8-rc.0
 ```
 
 The embedded files are version-matched to this package release. Do not edit them

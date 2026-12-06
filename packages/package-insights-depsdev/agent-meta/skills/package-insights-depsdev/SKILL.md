@@ -10,7 +10,7 @@ user-invocable: false
 **Layer:** Server (Node/Bun; any runtime with `fetch`)
 **Repo:** OwlMeans connect — the deps.dev half; the port, rules and policy are common's
 `@owlmeans/package-inspector`
-**Install:** `"@owlmeans/package-insights-depsdev": "^0.2.7-alpha.0"` in `dependencies`
+**Install:** `"@owlmeans/package-insights-depsdev": "^0.2.8-rc.0"` in `dependencies`
 
 ## Public API
 
