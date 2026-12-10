@@ -74,6 +74,8 @@
     "libraries/common/packages/storage-common",
     "libraries/common/packages/storage-resource",
     "libraries/common/packages/agent-common",
-    "libraries/common/packages/flow"
+    "libraries/common/packages/flow",
+    "libraries/common/packages/common-voice",
+    "libraries/common/packages/server-voice"
   ]
 }
