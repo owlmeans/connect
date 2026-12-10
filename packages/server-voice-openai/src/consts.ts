@@ -24,3 +24,18 @@ export const OPENAI_VOICE_RETRY_STATUSES: readonly number[] = Object.freeze([429
  * `whisper-1`) takes a `prompt` and a `language`.
  */
 export const OPENAI_VOICE_KEYWORD_MODEL_PREFIX = 'gpt-transcribe'
+
+/** The live model used when neither the call nor the settings name one. */
+export const OPENAI_VOICE_LIVE_DEFAULT_MODEL = 'gpt-live-transcribe'
+
+/** The Realtime endpoint of a transcription session (no `model` parameter: the session names it). */
+export const OPENAI_VOICE_REALTIME_URL = 'wss://api.openai.com/v1/realtime?intent=transcription'
+
+/** How long opening a live session may take — the socket, `session.created`, `session.updated` — in milliseconds. */
+export const OPENAI_VOICE_LIVE_HANDSHAKE_MS = 15_000
+
+/** How long a committed live session may take to answer its transcript, in milliseconds. */
+export const OPENAI_VOICE_LIVE_COMPLETED_MS = 15_000
+
+/** The noise reduction of a live session — a microphone near the speaker's mouth. */
+export const OPENAI_VOICE_LIVE_NOISE_REDUCTION = 'near_field'

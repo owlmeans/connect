@@ -19,3 +19,13 @@ export interface OpenAiTranscriptionAnswer {
 export interface OpenAiErrorAnswer {
   error?: { code?: unknown, type?: unknown }
 }
+
+/** A Realtime server event, as far as the live provider reads it — never an error's message. */
+export interface OpenAiRealtimeEvent {
+  type?: unknown
+  item_id?: unknown
+  delta?: unknown
+  transcript?: unknown
+  usage?: OpenAiTranscriptionUsage
+  error?: { code?: unknown, type?: unknown }
+}

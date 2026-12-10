@@ -10,7 +10,7 @@ and plugs into a provider-agnostic contract package of `common`.
 | `web-captcha-recaptcha` | `web-captcha` client host; `./react` widget for the panels | Google reCAPTCHA v3 / v2 |
 | `server-payment-stripe` | `server-payment` paygate registry (`appendStripeProvider`) | Stripe |
 | `mailer-mailgun` | `mailer` transport host (`appendMailgunMailer`) | Mailgun HTTP API |
-| `server-voice-openai` | `server-voice` host (`appendOpenAiVoiceProvider`, the `VoiceProvider` seam) | OpenAI audio transcriptions API |
+| `server-voice-openai` | `server-voice` host (`appendOpenAiVoiceProvider` / `appendOpenAiVoiceLiveProvider`, the `VoiceProvider` and `VoiceLiveProvider` seams) | OpenAI audio transcriptions API, Realtime transcription sessions |
 | `web-gtm` | `consent` signal-provider host (Consent Mode); `astro` head tag slot; `web-log` analytics gate (the tag-manager sink) | Google Tag Manager / Google tag / Consent Mode |
 | `package-registry-npm` | `package-inspector` `PackageRegistry` port and host (`appendNpmRegistry`) | npm registry (packuments, search, bulk advisories, tarballs), npm download counts API, GitHub / GitLab raw manifests and docs pages |
 | `package-advisories-osv` | `package-inspector` `PackageAdvisories` port (`createPackageInspector({ advisories })`) | OSV.dev querybatch + vulns (GHSA, OpenSSF `MAL-*`) |

@@ -1,16 +1,16 @@
 import { VoiceError, VoiceProviderError } from '@owlmeans/common-voice'
-import type { VoiceUsage } from '@owlmeans/common-voice'
 import type { BasicContext } from '@owlmeans/context'
 import { logger } from '@owlmeans/log'
 import type { ServerConfig } from '@owlmeans/server-context'
 import { appendVoiceService } from '@owlmeans/server-voice'
 import type { VoiceAudio, VoiceProvider, VoiceProviderOptions } from '@owlmeans/server-voice'
 import {
-  OPENAI_VOICE_BASE_URL, OPENAI_VOICE_DEFAULT_MODEL, OPENAI_VOICE_KEYWORD_MODEL_PREFIX, OPENAI_VOICE_KEYWORDS,
-  OPENAI_VOICE_PROVIDER, OPENAI_VOICE_RETRY_DELAY_MS, OPENAI_VOICE_RETRY_STATUSES, OPENAI_VOICE_TIMEOUT_MS,
+  OPENAI_VOICE_BASE_URL, OPENAI_VOICE_DEFAULT_MODEL, OPENAI_VOICE_KEYWORD_MODEL_PREFIX, OPENAI_VOICE_PROVIDER,
+  OPENAI_VOICE_RETRY_DELAY_MS, OPENAI_VOICE_RETRY_STATUSES, OPENAI_VOICE_TIMEOUT_MS,
 } from './consts.js'
 import type { OpenAiVoiceAppendOptions, OpenAiVoiceProviderOptions, OpenAiVoiceSettings } from './types.js'
-import type { OpenAiErrorAnswer, OpenAiTranscriptionAnswer, OpenAiTranscriptionUsage } from './types.local.js'
+import type { OpenAiErrorAnswer, OpenAiTranscriptionAnswer } from './types.local.js'
+import { openAiVoiceWireUtils as wire } from './utils/wire.js'
 
 /**
  * The OpenAI transcription provider: one multipart `POST <baseUrl>/audio/transcriptions` per
@@ -29,11 +29,9 @@ export const makeOpenAiVoiceProvider = <C extends ServerConfig>(
 
   const settings = (): OpenAiVoiceSettings | undefined => opts.settings != null ? opts.settings() : ctx.cfg.openaiVoice
 
-  const keyOf = (current: OpenAiVoiceSettings | undefined): string => typeof current?.apiKey === 'string' ? current.apiKey.trim() : ''
-
   const configured = (): OpenAiVoiceSettings & { apiKey: string } => {
     const current = settings()
-    const apiKey = keyOf(current)
+    const apiKey = wire.keyOf(current)
     if (current == null || apiKey === '') {
       throw new VoiceProviderError(`${id}:not-configured`)
     }
@@ -41,33 +39,15 @@ export const makeOpenAiVoiceProvider = <C extends ServerConfig>(
     return { ...current, apiKey }
   }
 
-  const headersOf = (current: OpenAiVoiceSettings & { apiKey: string }): Record<string, string> => ({
-    Authorization: `Bearer ${current.apiKey}`,
-    ...(current.organization != null && current.organization !== '' ? { 'OpenAI-Organization': current.organization } : {}),
-  })
-
   const rootOf = (current: OpenAiVoiceSettings): string => (current.baseUrl ?? OPENAI_VOICE_BASE_URL).replace(/\/+$/, '')
-
-  const keywordsOf = (options: VoiceProviderOptions, current: OpenAiVoiceSettings): string[] => [...new Set(
-    (options.keywords ?? current.keywords ?? OPENAI_VOICE_KEYWORDS)
-      .map(keyword => String(keyword).replace(/[<>\r\n]/g, ' ').replace(/\s+/g, ' ').trim())
-      .filter(keyword => keyword !== ''),
-  )]
-
-  /** `en-US` → `en`: the language parameter takes the primary subtag. */
-  const languageOf = (language: string | undefined): string | undefined => {
-    const primary = language?.split(/[-_]/)[0]?.trim().toLowerCase()
-
-    return primary != null && primary !== '' ? primary : undefined
-  }
 
   const formOf = (audio: VoiceAudio, options: VoiceProviderOptions, current: OpenAiVoiceSettings, model: string): FormData => {
     const form = new FormData()
     form.append('file', new Blob([audio.bytes as Uint8Array<ArrayBuffer>], { type: audio.type }), audio.filename)
     form.append('model', model)
     form.append('response_format', 'json')
-    const keywords = keywordsOf(options, current)
-    const language = languageOf(options.language)
+    const keywords = wire.keywordsOf(options.keywords, current)
+    const language = wire.languageOf(options.language)
     if (model.startsWith(OPENAI_VOICE_KEYWORD_MODEL_PREFIX)) {
       for (const keyword of keywords) form.append('keywords[]', keyword)
       if (language != null) form.append('languages[]', language)
@@ -80,27 +60,9 @@ export const makeOpenAiVoiceProvider = <C extends ServerConfig>(
     return form
   }
 
-  const usageOf = (usage: OpenAiTranscriptionUsage | undefined): VoiceUsage => {
-    if (usage?.type === 'duration' && Number.isFinite(usage.seconds)) {
-      return { seconds: usage.seconds }
-    }
-    if (usage?.type === 'tokens') {
-      const audioTokens = usage.input_token_details?.audio_tokens
-
-      return {
-        ...(Number.isFinite(usage.input_tokens) ? { inputTokens: usage.input_tokens } : {}),
-        ...(Number.isFinite(usage.output_tokens) ? { outputTokens: usage.output_tokens } : {}),
-        ...(Number.isFinite(audioTokens) ? { audioTokens } : {}),
-      }
-    }
-
-    return {}
-  }
-
   const failureOf = async (response: Response): Promise<VoiceProviderError> => {
     const answer = await response.json().catch(() => null) as OpenAiErrorAnswer | null
-    const code = answer?.error?.code ?? answer?.error?.type
-    const safe = typeof code === 'string' ? code.replace(/[^\w.-]/g, '').slice(0, 64) : ''
+    const safe = wire.codeOf(answer?.error)
 
     return new VoiceProviderError(`${id}:${response.status}${safe !== '' ? `:${safe}` : ''}`)
   }
@@ -145,7 +107,7 @@ export const makeOpenAiVoiceProvider = <C extends ServerConfig>(
     try {
       const response = await call(
         `${rootOf(current)}/audio/transcriptions`,
-        () => ({ method: 'POST', headers: headersOf(current), body: formOf(audio, options, current, model) }),
+        () => ({ method: 'POST', headers: wire.headersOf(current), body: formOf(audio, options, current, model) }),
         current.timeoutMs ?? OPENAI_VOICE_TIMEOUT_MS, options.signal,
       )
       if (!response.ok) {
@@ -162,7 +124,7 @@ export const makeOpenAiVoiceProvider = <C extends ServerConfig>(
         text: answer.text,
         model,
         ...(typeof reported === 'string' && reported !== '' ? { language: reported } : {}),
-        usage: usageOf(answer.usage),
+        usage: wire.usageOf(answer.usage),
       }
     } catch (error) {
       if (error instanceof VoiceError) {
@@ -175,7 +137,7 @@ export const makeOpenAiVoiceProvider = <C extends ServerConfig>(
 
   const ready: NonNullable<VoiceProvider['ready']> = () => {
     try {
-      return keyOf(settings()) !== ''
+      return wire.keyOf(settings()) !== ''
     } catch {
       return false
     }
@@ -185,7 +147,7 @@ export const makeOpenAiVoiceProvider = <C extends ServerConfig>(
     const current = configured()
     const model = current.model ?? OPENAI_VOICE_DEFAULT_MODEL
     const response = await call(
-      `${rootOf(current)}/models/${encodeURIComponent(model)}`, () => ({ method: 'GET', headers: headersOf(current) }),
+      `${rootOf(current)}/models/${encodeURIComponent(model)}`, () => ({ method: 'GET', headers: wire.headersOf(current) }),
       current.timeoutMs ?? OPENAI_VOICE_TIMEOUT_MS,
     )
     if (!response.ok) {
