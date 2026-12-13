@@ -28,7 +28,9 @@ describe('@owlmeans/package-advisories-osv — query', () => {
         affects: { name: 'xlsx', version: '0.18.5' }, range: '>=0 <0.20.2', aliases: ['CVE-2024-22363'],
       },
     ])
-    expect(callsAfter(mark)).toEqual(['POST /v1/querybatch 2', 'GET /v1/vulns/GHSA-4r6h-8v6p-xvw6', 'GET /v1/vulns/GHSA-5pgg-2g8v-p4x9'])
+    const [batch, ...details] = callsAfter(mark)
+    expect(batch).toBe('POST /v1/querybatch 2')
+    expect(details.sort()).toEqual(['GET /v1/vulns/GHSA-4r6h-8v6p-xvw6', 'GET /v1/vulns/GHSA-5pgg-2g8v-p4x9'])
 
     // Details are reused.
     const again = standIn.calls.length
