@@ -39,6 +39,7 @@ Each package has its own README and a canonical skill under [`.agents/skills`](.
 | [`package-registry-npm`](packages/package-registry-npm) | npm registry | `package-inspector` registry port (`createNpmRegistry`, `appendNpmRegistry`) | Packuments and readmes, bulk weekly downloads of a name's neighbours, the repository's own manifest name, search, dated versions, bulk advisories, verified tarballs |
 | [`package-advisories-osv`](packages/package-advisories-osv) | OSV.dev | `package-inspector` advisories port (`createOsvAdvisories`) | GHSA advisories and OpenSSF malicious-package reports per package and release |
 | [`package-insights-depsdev`](packages/package-insights-depsdev) | deps.dev | `package-inspector` insights port (`createDepsDevInsights`) | Release publish dates, source repository, stars and OpenSSF Scorecard |
+| [`server-voice-openai`](packages/server-voice-openai) | OpenAI | `server-voice` host (`appendOpenAiVoiceProvider`, `appendOpenAiVoiceLiveProvider`) | Speech transcription: recorded audio through the transcriptions API, live dictation through a Realtime session |
 
 ## Installation
 
