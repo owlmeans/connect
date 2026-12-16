@@ -7,7 +7,7 @@ metadata:
 
 # Using `@owlmeans/server-voice-openai`
 
-**Install:** `"@owlmeans/server-voice-openai": "^0.2.8-rc.0"` in `dependencies`
+**Install:** `"@owlmeans/server-voice-openai": "^0.2.9-rc.0"` in `dependencies`
 
 A `VoiceProvider` for `@owlmeans/server-voice`'s host that posts each recording to OpenAI's audio
 transcriptions API with `fetch`, and a `VoiceLiveProvider` that runs one Realtime transcription

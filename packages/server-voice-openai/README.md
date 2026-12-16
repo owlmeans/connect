@@ -9,7 +9,7 @@ over a WebSocket: audio in, deltas out while the person speaks, the transcript a
 ## Installation
 
 ```bash
-bun add @owlmeans/server-voice-openai@^0.2.8-rc.0 @owlmeans/server-voice@^0.2.8-rc.0
+bun add @owlmeans/server-voice-openai@^0.2.9-rc.0 @owlmeans/server-voice@^0.2.9-rc.0
 ```
 
 ## Concepts

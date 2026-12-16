@@ -11,7 +11,7 @@ webhook route — is `@owlmeans/server-payment`; this package only speaks Stripe
 ## Installation
 
 ```bash
-bun add @owlmeans/server-payment-stripe@^0.2.8-rc.0
+bun add @owlmeans/server-payment-stripe@^0.2.9-rc.0
 ```
 
 ## Usage

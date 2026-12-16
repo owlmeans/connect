@@ -10,7 +10,7 @@ the bot runtime and contract it plugs into are in common, which never depends on
 ## Installation
 
 ```bash
-bun add @owlmeans/bot-telegram@^0.2.8-rc.0
+bun add @owlmeans/bot-telegram@^0.2.9-rc.0
 ```
 
 ## Usage

@@ -8,7 +8,7 @@ No Google account or API key is needed; an API key switches folder listing to Dr
 ## Installation
 
 ```sh
-bun add @owlmeans/llm-reader-google-drive@^0.2.8-rc.0 @owlmeans/llm-reader@^0.2.8-rc.0
+bun add @owlmeans/llm-reader-google-drive@^0.2.9-rc.0 @owlmeans/llm-reader@^0.2.9-rc.0
 ```
 
 ## Usage
