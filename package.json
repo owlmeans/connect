@@ -1,6 +1,6 @@
 {
   "name": "@owlmeans/connect-root",
-  "version": "0.2.8-rc.0",
+  "version": "0.2.8",
   "private": true,
   "packageManager": "bun@1.4.2",
   "scripts": {
@@ -76,6 +76,14 @@
     "libraries/common/packages/agent-common",
     "libraries/common/packages/flow",
     "libraries/common/packages/common-voice",
-    "libraries/common/packages/server-voice"
+    "libraries/common/packages/server-voice",
+    "libraries/common/packages/auth-email",
+    "libraries/common/packages/planning",
+    "libraries/common/packages/upload",
+    "libraries/common/packages/queue",
+    "libraries/common/packages/redis",
+    "libraries/common/packages/redis-queue",
+    "libraries/common/packages/viable-common",
+    "libraries/common/packages/test-ui"
   ]
 }

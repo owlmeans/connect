@@ -1,7 +1,7 @@
 # OwlMeans Connect
 
 The provider tier of OwlMeans: public provider plugins for the
-[OwlMeans Common](https://github.com/owlmeans/common) framework. Every package here integrates
+[OwlMeans Common](https://github.com/owlmeans/common) framework. Every provider package here integrates
 exactly one external provider and plugs into a provider-agnostic contract package of common. That
 provider is a chat platform, reCAPTCHA, Stripe, Mailgun, the Google tag, Google Drive, the npm
 registry, OSV.dev or deps.dev. The packages are published to npm as `@owlmeans/*`. Like common's
@@ -19,6 +19,9 @@ packages, they are MIT-licensed, ESM and strict TypeScript.
   host's options; importing a package registers nothing.
 - Protocols and infrastructure stay in common. The SMTP transport (`mailer-smtp`) and the database,
   queue, storage and LLM drivers are not providers.
+- One exception names no provider: `viable-test-kit`, the public test kit every application generated
+  on the OwlMeans Viable rails installs. It lives here because common's general test packages stay
+  free of Viable; it depends on common only.
 
 ## Packages
 
@@ -39,15 +42,22 @@ Each package has its own README and a canonical skill under [`.agents/skills`](.
 | [`package-registry-npm`](packages/package-registry-npm) | npm registry | `package-inspector` registry port (`createNpmRegistry`, `appendNpmRegistry`) | Packuments and readmes, bulk weekly downloads of a name's neighbours, the repository's own manifest name, search, dated versions, bulk advisories, verified tarballs |
 | [`package-advisories-osv`](packages/package-advisories-osv) | OSV.dev | `package-inspector` advisories port (`createOsvAdvisories`) | GHSA advisories and OpenSSF malicious-package reports per package and release |
 | [`package-insights-depsdev`](packages/package-insights-depsdev) | deps.dev | `package-inspector` insights port (`createDepsDevInsights`) | Release publish dates, source repository, stars and OpenSSF Scorecard |
+| [`server-voice-openai`](packages/server-voice-openai) | OpenAI | `server-voice` host (`appendOpenAiVoiceProvider`, `appendOpenAiVoiceLiveProvider`) | Speech transcription: recorded audio through the transcriptions API, live dictation through a Realtime session |
+
+**Test support** — a dev dependency of a generated application, never a provider plugin:
+
+| Package | Purpose |
+|---|---|
+| [`viable-test-kit`](packages/viable-test-kit) | The test kit of an application on the OwlMeans Viable rails: level preloads, the scripted fake model, api, probe, data, jobs, personas, browser and bot kits, criteria-tagged test names |
 
 ## Installation
 
 Install a provider package together with the common contract package it plugs into:
 
 ```sh
-bun add @owlmeans/mailer-mailgun@^0.2.8-rc.0 @owlmeans/mailer@^0.2.8-rc.0
+bun add @owlmeans/mailer-mailgun@^0.2.8 @owlmeans/mailer@^0.2.8
 # or
-npm install @owlmeans/mailer-mailgun@^0.2.8-rc.0 @owlmeans/mailer@^0.2.8-rc.0
+npm install @owlmeans/mailer-mailgun@^0.2.8 @owlmeans/mailer@^0.2.8
 ```
 
 Connect and common ship on one synchronized stable line, `0.2.3`, under npm's `latest` dist-tag;
@@ -103,7 +113,7 @@ Every package ships version-matched agent skills in `agent-meta/`. After install
 `@owlmeans/*` packages, place their skills in your project's skill store (`.agents/skills/`):
 
 ```sh
-npx @owlmeans/agent-skills@^0.2.8-rc.0
+npx @owlmeans/agent-skills@^0.2.8
 ```
 
 The embedded copies are regenerated from the canonical skills in [`.agents/skills`](.agents/skills)

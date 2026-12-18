@@ -9,7 +9,7 @@ over a WebSocket: audio in, deltas out while the person speaks, the transcript a
 ## Installation
 
 ```bash
-bun add @owlmeans/server-voice-openai@^0.2.9-rc.0 @owlmeans/server-voice@^0.2.9-rc.0
+bun add @owlmeans/server-voice-openai@^0.2.8 @owlmeans/server-voice@^0.2.8
 ```
 
 ## Concepts
@@ -131,7 +131,7 @@ This package ships embedded agent skills under `agent-meta/`. After installing y
 your project's skill store (`.agents/skills/`):
 
 ```sh
-npx @owlmeans/agent-skills@^0.2.8-rc.0
+npx @owlmeans/agent-skills@^0.2.8
 ```
 
 The embedded files are version-matched to this package release. Do not edit them

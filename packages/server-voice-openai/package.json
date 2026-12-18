@@ -1,6 +1,6 @@
 {
   "name": "@owlmeans/server-voice-openai",
-  "version": "0.2.9-rc.0",
+  "version": "0.2.9-rc.1",
   "description": "OpenAI transcription provider for @owlmeans/server-voice: one multipart call to the audio transcriptions API with the global fetch (no SDK), recognition keywords and a language hint per model family, duration and token usage normalized, one retry on a transient failure, a timeout, and errors that never carry the key.",
   "license": "MIT",
   "homepage": "https://owlmeans.com/docs/",
@@ -33,14 +33,14 @@
     }
   },
   "dependencies": {
-    "@owlmeans/common-voice": "^0.2.9-rc.0",
-    "@owlmeans/context": "^0.2.8-rc.0",
-    "@owlmeans/log": "^0.2.8-rc.0",
-    "@owlmeans/server-context": "^0.2.8-rc.0",
-    "@owlmeans/server-voice": "^0.2.9-rc.0"
+    "@owlmeans/common-voice": "^0.2.8",
+    "@owlmeans/context": "^0.2.8",
+    "@owlmeans/log": "^0.2.9-rc.0",
+    "@owlmeans/server-context": "^0.2.9-rc.0",
+    "@owlmeans/server-voice": "^0.2.9-rc.1"
   },
   "devDependencies": {
-    "@owlmeans/dep-config": "^0.2.8-rc.0",
+    "@owlmeans/dep-config": "^0.2.8",
     "@types/bun": "^1.4.4",
     "@types/node": "^26.6.5",
     "nodemon": "^3.1.14",
