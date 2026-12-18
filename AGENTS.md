@@ -34,7 +34,7 @@ Load `/owlmeans-code-structure` before writing, moving or reviewing TypeScript. 
 
 ## Project overview
 
-Public MIT provider plugins (chat platforms, reCAPTCHA, Stripe, Mailgun, Google tag) in a Bun monorepo, each plugging into a provider-agnostic contract package of `common`. `connect` depends on `common` only and `common` never depends on `connect`. `libraries/common` links common; workspace entries for upstream packages are explicit. See `.agents/project-structure.md`.
+Public MIT provider plugins (chat platforms, reCAPTCHA, Stripe, Mailgun, Google tag) in a Bun monorepo, each plugging into a provider-agnostic contract package of `common`, plus `viable-test-kit` — the public test kit every generated Viable application installs (no provider; here so common's test packages stay viable-free; never depends on a private `internal` package). `connect` depends on `common` only and `common` never depends on `connect`. `libraries/common` links common; workspace entries for upstream packages are explicit. See `.agents/project-structure.md`.
 
 ## Commands
 

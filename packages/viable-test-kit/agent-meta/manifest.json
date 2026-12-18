@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 3,
+  "package": "@owlmeans/viable-test-kit",
+  "version": "0.2.9-rc.4",
+  "generatedAt": "2026-12-17T11:16:34.103Z",
+  "canonicalRepo": "https://github.com/owlmeans/connect",
+  "entries": [
+    {
+      "kind": "skill",
+      "name": "viable-test-kit",
+      "category": "package-specific",
+      "file": "skills/viable-test-kit/SKILL.md",
+      "canonicalPath": ".agents/skills/viable-test-kit/SKILL.md"
+    }
+  ]
+}
