@@ -7,10 +7,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { configureLog, logConfig } from '@owlmeans/log'
 import { TestEnv, TestLevel } from '@owlmeans/viable-common'
-import { TEST_ARTIFACTS_DEFAULT_DIR, TEST_ARTIFACTS_SIDECAR } from '../src/browser/consts.js'
+import { TEST_ARTIFACTS_DEFAULT_DIR, TEST_ARTIFACTS_SIDECAR, TEST_NAVIGATION_FILE } from '../src/browser/consts.js'
 import { createTestBrowserKit } from '../src/browser.js'
 import type { TestArtifactsSidecar, TestBrowserSession } from '../src/browser/types.js'
-import { TestKitMisconfigured } from '../src/errors.js'
+import { TestKitMisconfigured, TestKitReturnLost } from '../src/errors.js'
 import { makeTestKit } from '../src/kit.js'
 import type { TestKit } from '../src/kit/types.js'
 import { createRelayModel } from '../src/model/relay.js'
@@ -32,6 +32,39 @@ let kit: TestKit
 let level: ReturnType<typeof logConfig>['level']
 
 const page = (body: string): string => `<!doctype html><html data-consent="idle"><head><title>harness</title></head><body>${body}</body></html>`
+
+/** How long a cold app's consent store takes to settle on its dialog — past test-ui's own 5 s look. */
+const COLD_CONSENT_MS = 5_500
+/** How long another app's consent store takes to settle on its dialog. */
+const HALL_CONSENT_MS = 1_000
+/** The consent decision's key (`@owlmeans/consent`'s `CONSENT_KEY`). */
+const CONSENT_KEY = 'site_cookie_consent'
+
+/**
+ * A page whose consent store behaves as `@owlmeans/consent`'s does: `<html data-consent>` unmarked until the store
+ * runs; `decided` at once when a decision is stored for the origin; else `locating` for `delayMs`, then `open` with
+ * the dialog, whose "Accept all" stores the decision and marks `decided`.
+ */
+const consentPage = (body: string, delayMs: number): string => `<!doctype html><html><head><title>harness</title></head><body>${body}<script>
+(() => {
+  const root = document.documentElement;
+  if (localStorage.getItem(${JSON.stringify(CONSENT_KEY)}) != null) { root.setAttribute('data-consent', 'decided'); return; }
+  root.setAttribute('data-consent', 'locating');
+  setTimeout(() => {
+    root.setAttribute('data-consent', 'open');
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-label', 'Cookies on this site');
+    dialog.setAttribute('data-consent-dialog', '');
+    dialog.innerHTML = '<button data-consent-accept-all>Accept all</button>';
+    dialog.querySelector('button').addEventListener('click', () => {
+      localStorage.setItem(${JSON.stringify(CONSENT_KEY)}, '{"essential":true,"analytics":true}');
+      dialog.remove();
+      root.setAttribute('data-consent', 'decided');
+    });
+    document.body.append(dialog);
+  }, ${delayMs});
+})()</script></body></html>`
 const send = (res: ServerResponse, html: string, headers: Record<string, string> = {}): void => {
   res.writeHead(200, { 'content-type': 'text/html', ...headers }).end(html)
 }
@@ -52,12 +85,59 @@ const dialogPage = page(`
   window.closeDialog = () => { document.querySelectorAll('[data-state="open"]').forEach(node => node.remove()) };
 </script>`)
 
+/**
+ * The second app of the host, mounted at `/admin/`: its gate saves the place the visitor was turned away from in
+ * IndexedDB (as an app's own router store does), its dispatcher `/admin/dispatcher` reads it back after the sign-in.
+ * A gate opened with `?drop=1` marks the record so the dispatcher drops it and lands on the app's home `/admin/`.
+ */
+const ADMIN_DB = `const db = () => new Promise(resolve => {
+  const open = indexedDB.open('harness-admin', 1);
+  open.onupgradeneeded = () => open.result.createObjectStore('return');
+  open.onsuccess = () => resolve(open.result);
+});
+const store = async mode => (await db()).transaction('return', mode).objectStore('return');
+const done = request => new Promise(resolve => { request.onsuccess = () => resolve(request.result); });`
+
+const adminRoute = (url: URL, req: IncomingMessage, res: ServerResponse): void => {
+  const signed = (req.headers.cookie ?? '').includes('backoffice=1')
+  if (url.pathname === '/admin/dispatcher') {
+    if (url.searchParams.get('code') != null) {
+      send(res, page(`<script>${ADMIN_DB}
+(async () => {
+  const record = await done((await store('readonly')).get('target'));
+  if (record?.drop === true) { await done((await store('readwrite')).delete('target')); location.replace('/admin/'); return; }
+  location.replace(record?.target ?? '/admin/');
+})()</script>`), { 'set-cookie': 'backoffice=1; Path=/admin' })
+
+      return
+    }
+    const authorize = `${iamOrigin}/auth?client_id=harness-admin&redirect_uri=`
+    send(res, page(`<label><input type="checkbox" data-login-terms> Terms</label>
+      <button data-login-method="oidc" onclick="location.href='${authorize}' + encodeURIComponent(location.origin + '/admin/dispatcher')">Sign in</button>`))
+
+    return
+  }
+  if (signed) {
+    send(res, page(url.pathname === '/admin/' ? '<h1>Admin home</h1>' : `<main id="area">${url.pathname} area</main>`))
+
+    return
+  }
+  send(res, page(`<div data-require-auth="checking"><div role="status" data-panel-loading>Loading</div></div><script>${ADMIN_DB}
+(async () => {
+  await done((await store('readwrite')).put({ target: location.pathname, drop: location.search.includes('drop=1') }, 'target'));
+  setTimeout(() => location.replace('/admin/dispatcher'), 300);
+})()</script>`))
+}
+
 const webRoute = (req: IncomingMessage, res: ServerResponse): void => {
   const url = new URL(req.url ?? '/', webOrigin)
+  if (url.pathname.startsWith('/admin/')) { adminRoute(url, req, res); return }
   const signed = (req.headers.cookie ?? '').includes('signed=1')
-  if (url.pathname === '/admin' || url.pathname === '/frontoffice') {
+  if (url.pathname === '/admin' || url.pathname === '/frontoffice' || url.pathname === '/desk' || url.pathname.startsWith('/studio/')) {
     if (signed) {
-      send(res, page(`<main id="area">${url.pathname} area</main><script>console.log('harness ready')</script>`))
+      const area = `<main id="area">${url.pathname} area</main><script>console.log('harness ready')</script>`
+      // The desk is a cold app: its consent settles on the dialog only after the sign-in has landed there.
+      send(res, url.pathname === '/desk' ? consentPage(area, COLD_CONSENT_MS) : page(area))
     } else {
       // The area a visitor was turned away from is where the dispatcher returns them after signing in.
       send(res, page('<div data-require-auth="checking"><div role="status" data-panel-loading>Loading</div></div><script>setTimeout(() => location.replace("/dispatcher"), 300)</script>'),
@@ -70,13 +150,35 @@ const webRoute = (req: IncomingMessage, res: ServerResponse): void => {
     const code = url.searchParams.get('code')
     if (code != null) {
       const from = /(?:^|; )from=([^;]+)/.exec(req.headers.cookie ?? '')?.[1] ?? '/admin'
-      send(res, page(`<script>location.replace(${JSON.stringify(from)})</script>`), { 'set-cookie': `signed=1; Path=/` })
+      // The studio's people have a consent still to give: the app shows its step first, at the step's own address.
+      const next = from.startsWith('/studio/') ? '/consent/marketing' : from
+      send(res, page(`<script>location.replace(${JSON.stringify(next)})</script>`), { 'set-cookie': `signed=1; Path=/` })
 
       return
     }
     const authorize = `${iamOrigin}/auth?client_id=harness&redirect_uri=`
     send(res, page(`<label><input type="checkbox" data-login-terms> Terms</label>
       <button data-login-method="oidc" onclick="location.href='${authorize}' + encodeURIComponent(location.origin + '/dispatcher')">Sign in</button>`))
+
+    return
+  }
+  if (url.pathname === '/consent/marketing') {
+    // The post-sign-in step: answered, the app goes on to where the person was headed — or, having lost it, home.
+    const from = /(?:^|; )from=([^;]+)/.exec(req.headers.cookie ?? '')?.[1] ?? '/'
+    const next = from.includes('lost') ? '/' : from
+    send(res, page(`<main data-marketing-consent><h1>Agreements and consents</h1>
+      <button data-marketing-consent-save onclick="location.replace(${JSON.stringify(next).replace(/"/g, "'")})">Continue</button></main>`))
+
+    return
+  }
+  if (url.pathname === '/hall' || url.pathname.startsWith('/hall/')) {
+    // Another app of the project on the same host, by path: its consent store runs on its own.
+    send(res, consentPage(`<h1>Hall ${url.pathname}</h1>`, HALL_CONSENT_MS))
+
+    return
+  }
+  if (url.pathname === '/data.json') {
+    res.writeHead(200, { 'content-type': 'application/json' }).end('{"ok":true}')
 
     return
   }
@@ -252,6 +354,172 @@ describe('viable-test-kit — browser', () => {
   }, 60_000)
 })
 
+describe('viable-test-kit — the return after a sign-in', () => {
+  test('a gate deep in a second app on the same host is where the sign-in returns', async () => {
+    await withSession(async session => {
+      expect(await kit.browser.signedOutGate(session, '/admin/board/42')).toEqual({ loading: true, signIn: true })
+      await kit.signIn(session, 'owner')
+      expect(new URL(session.page.url()).pathname).toBe('/admin/board/42')
+      expect(await session.page.locator('#area').textContent()).toBe('/admin/board/42 area')
+    })
+  }, 60_000)
+
+  test('another context acting on / meanwhile leaves the deep return as it was', async () => {
+    await withSession(async session => {
+      await kit.browser.signedOutGate(session, '/admin/reports/7/')
+      const other = await kit.browser.open()
+      try {
+        await other.goto('/')
+        await kit.signIn(other, 'owner')
+        expect(new URL(other.page.url()).pathname).toBe('/admin')
+      } finally {
+        await other.close()
+      }
+      // The trailing slash of the gate's path is ignored; nothing else is.
+      await kit.signIn(session, 'owner')
+      expect(await session.page.locator('#area').textContent()).toBe('/admin/reports/7/ area')
+    })
+  }, 60_000)
+
+  test('the app\'s consent step after the sign-in is answered first: the person is returned to the place after it', async () => {
+    await withSession(async session => {
+      expect((await kit.browser.signedOutGate(session, '/studio/board/7')).signIn).toBe(true)
+      await kit.signIn(session, 'owner')
+      expect(new URL(session.page.url()).pathname).toBe('/studio/board/7')
+      expect(await session.page.locator('#area').textContent()).toBe('/studio/board/7 area')
+    })
+    // The same from a path the test names, with no gate before it.
+    await withSession(async session => {
+      await kit.signIn(session, 'owner', { path: '/studio/reports' })
+      expect(new URL(session.page.url()).pathname).toBe('/studio/reports')
+    })
+  }, 60_000)
+
+  test('an app that loses the place after its consent step still fails the sign-in, naming the step in the trail', async () => {
+    await withSession(async session => {
+      await kit.browser.signedOutGate(session, '/studio/lost/3')
+      const failure = await kit.signIn(session, 'owner').then(() => null, (error: unknown) => error)
+
+      expect(failure).toBeInstanceOf(TestKitReturnLost)
+      const lost = failure as TestKitReturnLost
+      expect({ expected: lost.expected, landed: lost.landed }).toEqual({ expected: '/studio/lost/3', landed: '/' })
+      expect(lost.trail).toContain(`${webOrigin}/consent/marketing`)
+    })
+  }, 60_000)
+
+  test('a dispatcher that drops the record fails the sign-in at once, naming both paths and the trail', async () => {
+    await withSession(async session => {
+      await kit.browser.signedOutGate(session, '/admin/board/9?drop=1')
+      const started = Date.now()
+      const failure = await kit.signIn(session, 'owner').then(() => null, (error: unknown) => error)
+
+      expect(failure).toBeInstanceOf(TestKitReturnLost)
+      const lost = failure as TestKitReturnLost
+      expect({ expected: lost.expected, landed: lost.landed }).toEqual({ expected: '/admin/board/9', landed: '/admin/' })
+      expect(lost.message).toContain('/admin/board/9')
+      expect(lost.trail).toContain(`${webOrigin}/admin/dispatcher`)
+      expect(lost.trail).toContain(`${iamOrigin}/auth`)
+      expect(lost.trail[lost.trail.length - 1]).toBe(`${webOrigin}/admin/`)
+      expect([lost.message, ...lost.trail].some(text => text.includes('?') || text.includes('code'))).toBe(false)
+      // Well before the 30 s a locator of the expected page would have waited.
+      expect(Date.now() - started).toBeLessThan(20_000)
+    })
+  }, 60_000)
+
+  test('kit.browser.test saves the lost return\'s navigation trail beside the other artifacts', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'viable-test-kit-return-'))
+    const spec = join(root, 'lost.test.ts')
+    writeFileSync(spec, `
+      import { createTestBrowserKit } from ${JSON.stringify(join(import.meta.dir, '../src/browser.ts'))}
+      const browser = createTestBrowserKit({
+        apps: () => [{ name: 'main', webUrl: ${JSON.stringify(webOrigin)}, apiUrl: ${JSON.stringify(`${webOrigin}/api`)} }],
+        personas: () => [], identities: ${JSON.stringify(join(dir, 'identities.json'))}, artifacts: ${JSON.stringify(join(root, 'artifacts'))},
+        chromiumArgs: ['--disable-dev-shm-usage', '--disable-gpu'],
+      })
+      browser.test('the owner returns to the board', async session => {
+        await browser.signedOutGate(session, '/admin/board/9?drop=1')
+        await browser.signIn(session, 'owner')
+      })
+    `)
+    try {
+      const child = Bun.spawn(['bun', 'test', spec], { cwd: join(import.meta.dir, '..'), stdout: 'pipe', stderr: 'pipe' })
+      expect(await child.exited).toBe(1)
+      const sidecar = JSON.parse(readFileSync(join(root, 'artifacts', TEST_ARTIFACTS_SIDECAR), 'utf8')) as TestArtifactsSidecar
+
+      expect(sidecar.artifacts.map(artifact => artifact.kind)).toEqual(['screenshot', 'aria', 'console', 'network', 'log'])
+      const log = sidecar.artifacts.find(artifact => artifact.kind === 'log')!
+      expect(log.path.endsWith(TEST_NAVIGATION_FILE)).toBe(true)
+      const at = existsSync(log.path) ? log.path : join(import.meta.dir, '..', log.path)
+      const navigation = JSON.parse(readFileSync(at, 'utf8')) as { expected: string, landed: string, trail: string[] }
+      expect(navigation).toMatchObject({ expected: '/admin/board/9', landed: '/admin/' })
+      expect(navigation.trail).toContain(`${webOrigin}/admin/dispatcher`)
+      expect(navigation.trail.every(entry => !entry.includes('?'))).toBe(true)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }, 60_000)
+})
+
+describe('viable-test-kit — cookie consent', () => {
+  const consentOf = async (session: TestBrowserSession): Promise<{ marked: string | null, dialogs: number, stored: string | null }> => ({
+    marked: await session.page.evaluate('document.documentElement.getAttribute("data-consent")') as string | null,
+    dialogs: await session.page.locator('[data-consent-dialog]').count(),
+    stored: await session.page.evaluate(`localStorage.getItem(${JSON.stringify(CONSENT_KEY)})`) as string | null,
+  })
+
+  test('a consent dialog the sign-in lands on is accepted, however long the cold app takes to settle', async () => {
+    await withSession(async session => {
+      // The gate settles without a dialog; the landing locates past test-ui's 5 s look, then asks.
+      await kit.signIn(session, 'owner', { path: '/desk' })
+      expect(await session.page.locator('#area').textContent()).toBe('/desk area')
+      expect(await consentOf(session)).toMatchObject({ marked: 'decided', dialogs: 0 })
+      expect((await consentOf(session)).stored).not.toBeNull()
+    })
+  }, 60_000)
+
+  test('after a sign-in, a goto to another app\'s path accepts the consent dialog it shows', async () => {
+    await withSession(async session => {
+      await kit.signIn(session, 'owner')
+      expect(new URL(session.page.url()).pathname).toBe('/admin')
+      await session.goto('/hall')
+      expect(await consentOf(session)).toMatchObject({ marked: 'decided', dialogs: 0 })
+      expect(await session.page.getByRole('heading', { name: 'Hall /hall' }).count()).toBe(1)
+    })
+  }, 60_000)
+
+  test('a goto to a page that marks a settled decision returns at once; a JSON answer is not waited on', async () => {
+    await withSession(async session => {
+      await session.goto('/hall')
+      expect((await consentOf(session)).marked).toBe('decided')
+
+      let started = Date.now()
+      await session.goto('/hall/board')
+      expect(Date.now() - started).toBeLessThan(HALL_CONSENT_MS)
+      expect(await consentOf(session)).toMatchObject({ marked: 'decided', dialogs: 0 })
+
+      started = Date.now()
+      await session.goto('/data.json')
+      expect(Date.now() - started).toBeLessThan(HALL_CONSENT_MS)
+    })
+  }, 60_000)
+
+  test('the opt-out leaves the consent dialog to the test — for the session, and for one goto', async () => {
+    const session = await kit.browser.open({ consent: 'ignore' })
+    try {
+      await session.goto('/hall')
+      await session.page.locator('[data-consent-dialog]').waitFor({ state: 'visible', timeout: 5_000 })
+      expect(await consentOf(session)).toEqual({ marked: 'open', dialogs: 1, stored: null })
+    } finally {
+      await session.close()
+    }
+    await withSession(async session => {
+      await session.goto('/hall', { consent: 'ignore' })
+      await session.page.locator('[data-consent-dialog]').waitFor({ state: 'visible', timeout: 5_000 })
+      expect(await consentOf(session)).toEqual({ marked: 'open', dialogs: 1, stored: null })
+    })
+  }, 60_000)
+})
+
 describe('viable-test-kit — capture', () => {
   test('a tab the page opens is captured too: its console and network, URLs without query or fragment', async () => {
     await withSession(async session => {
@@ -265,6 +533,44 @@ describe('viable-test-kit — capture', () => {
       expect(child).toMatchObject({ method: 'GET', url: `${webOrigin}/child-data`, status: 200, resource: 'fetch' })
       expect(session.network().every(entry => !entry.url.includes('?') && !entry.url.includes('#'))).toBe(true)
     })
+  }, 60_000)
+})
+
+describe('viable-test-kit — a failing test with more than one session', () => {
+  test('its evidence shows every page it had open, the newest first, with the calls of all of them', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'viable-test-kit-sessions-'))
+    const spec = join(root, 'two.test.ts')
+    writeFileSync(spec, `
+      import { createTestBrowserKit } from ${JSON.stringify(join(import.meta.dir, '../src/browser.ts'))}
+      const browser = createTestBrowserKit({
+        apps: () => [{ name: 'main', webUrl: ${JSON.stringify(webOrigin)}, apiUrl: ${JSON.stringify(`${webOrigin}/api`)} }],
+        personas: () => [], artifacts: ${JSON.stringify(join(root, 'artifacts'))},
+        chromiumArgs: ['--disable-dev-shm-usage', '--disable-gpu'],
+      })
+      browser.test('the owner sees the note', async session => {
+        await session.goto('/dialog')
+        const owner = await browser.open()
+        await owner.goto('/opener')
+        await owner.page.getByRole('button', { name: 'Open' }).waitFor()
+        throw new Error('the note is not there')
+      })
+    `)
+    try {
+      const child = Bun.spawn(['bun', 'test', spec], { cwd: join(import.meta.dir, '..'), stdout: 'pipe', stderr: 'pipe' })
+      expect(await child.exited).toBe(1)
+      const sidecar = JSON.parse(readFileSync(join(root, 'artifacts', TEST_ARTIFACTS_SIDECAR), 'utf8')) as TestArtifactsSidecar
+      const pathOf = (kind: string): string => join(import.meta.dir, '..', sidecar.artifacts.find(artifact => artifact.kind === kind)!.path)
+      const read = (kind: string): string => readFileSync(existsSync(pathOf(kind)) ? pathOf(kind) : sidecar.artifacts.find(artifact => artifact.kind === kind)!.path, 'utf8')
+
+      expect(sidecar.artifacts.map(artifact => artifact.kind)).toEqual(['screenshot', 'aria', 'console', 'network'])
+      const tree = read('aria')
+      expect(tree.match(/^# .* at .*$/gm)!.map(line => new URL(line.split(' at ')[1]!).pathname)).toEqual(['/opener', '/dialog'])
+      const visited = (JSON.parse(read('network')) as { url: string }[]).map(entry => new URL(entry.url).pathname)
+      expect(visited).toContain('/dialog')
+      expect(visited).toContain('/opener')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   }, 60_000)
 })
 

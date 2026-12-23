@@ -1,6 +1,6 @@
 ---
 name: viable-test-kit
-description: How to use @owlmeans/viable-test-kit (OwlMeans connect) — the public test kit a generated application on the OwlMeans Viable rails stands on in its tests/<level> folders. testKit() and makeTestKit (the level's environment by the TEST_ENV_TABLE names), the level preloads ./preload/{unit,integration,e2e}, the scripted fake model on the generic chat-completions wire (startFakeModel, script entries chosen by specificity, scriptFixtureHelper, the ./model subpath, unscripted calls fail the test), api (calls typed by the project's protocols, as a persona through the probe header, each on the api of the app its protocol is registered for), probe (the probe organization's key), data (scratch-schema reset and seed hooks), jobs (a named job of the project's registry run on the stack's worker), personas derived from the app map, browser (persona sign-in through the test IAM, testIdentitiesHelper, the signed-out gate, the record dialog, failure artifacts in the artifacts sidecar), bot (the mock transport) and criteria-tagged test names. Use when writing, generating or running a target's tests, or a host or executor that prepares their environment.
+description: How to use @owlmeans/viable-test-kit (OwlMeans connect) — the public test kit of a generated application on the OwlMeans Viable rails, in its tests/<level> folders. testKit() and makeTestKit (the level's environment by the TEST_ENV_TABLE names), the preloads ./preload/{unit,integration,e2e}, the scripted fake model on the chat-completions wire (startFakeModel, the ./model subpath), api (calls typed by the project's protocols as a persona through the probe header, on the api of the app a protocol is registered for; kit.api.signedIn — a persona signed in for real through the app's own sign-in over HTTP, TestKitUnavailable where no test sign-in service runs), probe (organization keys), data (scratch-schema reset, seeds), jobs (a named job on the stack's worker; settled — the queues gone quiet), personas (personaHelper.read — the tree's personas.json), iam (kit.iam.through(owner) — members, grants, organizations through the seed's own api.iam.*), planning (kit.planning.through — containers, stages, cards, moves over the stock planning tree), upload (kit.upload.through — a sealed session over the stock upload tree), browser (persona sign-in through the test IAM, the return to the gate — TestKitReturnLost, identities, failure artifacts), bot (the mock transport) and criteria-tagged names. Use when writing, generating or running a target's tests, or preparing their environment.
 user-invocable: false
 ---
 <!-- AUTO-GENERATED — do not edit. Regenerate via sync-agent-meta. -->
@@ -59,7 +59,7 @@ reading the environment itself goes through it.
 | `VIABLE_MODEL_URL`, `VIABLE_MODEL_KEY` | the model endpoint and its per-run token (never a provider key) |
 | `VIABLE_TEST_APPS` | the test stack's apps `{ name, webUrl, apiUrl }` (a JSON list or `{ apps }`); `testEnvHelper.app(apps, name?)` picks the named one, else the stack's FIRST — the app the run is about, which the stack lists first (`main` when a run names none) |
 | `VIABLE_TEST_PROBE_TICKET` | the probe ticket's path |
-| `VIABLE_TEST_IDENTITIES` | the personas' sign-in identities file |
+| `VIABLE_TEST_IDENTITIES` | the personas' sign-in identities file (integration and e2e; absent where no test sign-in service runs) |
 | `VIABLE_TEST_DB_SCHEMA` | the level's scratch schema (`test_<level>`) |
 | `VIABLE_TEST_ARTIFACTS` | where a failing test leaves its artifacts (default `.viable/artifacts`) |
 | `VIABLE_CHROMIUM_ARGS` | the staged browser's flags, split on whitespace |
@@ -68,7 +68,7 @@ reading the environment itself goes through it.
 A job against a stack also receives the tree's `DATABASE_URL` and `VALKEY_URL` and the stack's own
 `VALKEY_PREFIX` — what `data` and `jobs` connect with.
 
-The kit: `level`, `env`, `model`, `probe`, `api`, `data`, `jobs`, `browser`, `bot`, `criteria`,
+The kit: `level`, `env`, `model`, `probe`, `api`, `data`, `jobs`, `browser`, `bot`, `iam`, `planning`, `upload`, `criteria`,
 `personas()`, `usePersonas(list | source)`, `persona(key)` (throws naming the keys there are),
 `reset()` (= `data.reset()`), `signIn(page, persona)`, `close()` (database, broker and browser; the
 model belongs to whoever started it).
@@ -89,6 +89,13 @@ before any test file loads:
    before — every file of a level runs in one process against one fake.
 4. After every test: `model.assertScripted()`, then the per-test reset (`reset({ test: true })`).
 5. After the run: close the kit and stop a fake this process serves.
+
+Every level also gets the kit's own `toMatchObject` (`preload/match.ts`, `matchHelper.install`): bun's
+writes each asymmetric matcher of the expected value into the RECEIVED one, so after
+`expect(saved).toMatchObject({ id: expect.any(String) })` a test that went on to send `saved.id` sent
+`[object ExpectAny]` and the server refused a correct call. The verdict, the message and the assertion
+count stay bun's. No other matcher does it. In a suite that runs without a preload, read the value out
+before asserting on it — and never prove it with `toEqual`, which accepts a matcher on the received side.
 
 ## The fake model
 
@@ -124,10 +131,18 @@ A script entry is `{ when?: { schema?, tool?, contains? }, reply, times?, check?
 
 ## api and probe
 
-`kit.api.as(persona, { app?, organization?, permissions? }).call(protocol, { params, query, body })`
+`kit.api.as(persona, { app?, organization?, permissions?, visitKey? }).call(protocol, { params, query, body })`
 calls the project's own protocol declarations, typed by them, through the same client-entrypoint
 composition its web uses; `kit.api.guest()` calls without authentication, and a persona that is not
-signed in acts as a guest. Authentication is the probe header: `createProbeGuard` registers under
+signed in acts as a guest.
+
+**Visits.** A guest client is ONE visitor: it mints a visitor's key and sends it in `x-visit-key` with every call, as
+the project's web does, so an endpoint that asks `visitOf(request).requireVisitKey()` answers it. Two `guest()` clients
+are two visitors. `client.visitKey` is that key; `guest({ visitKey })` is the same visitor again, and
+`as(persona, { visitKey })` is the person that visitor signed in as — how a test covers the claim of a visit's records.
+A signed-in client given none sends none, and a call whose request states the header itself keeps it.
+
+Authentication is the probe header: `createProbeGuard` registers under
 every guard alias the bound protocols name, so every guarded call carries
 `Authorization: Probe <secret> <profile id> <organization> <permissions|->`. `kit.api.use(trees, app?)`
 binds trees for one app or every app; a protocol the kit was not given for the app a call goes to throws
@@ -166,7 +181,82 @@ and builds the header; `makeProbeIdentity(path)` re-reads the ticket per call. O
 `probe` and `probe-other`; `probeHelper.organizationKeyOf(slug)` is the KEY the test api gives one,
 exactly as the template's probe derives it — `PROBE_KEY_PREFIX` (`probekey`) and the first
 `PROBE_KEY_HASH_CHARS` (16) hex digits of the slug's sha-256 (`probe` → `probekeyba9c736f19e7f60b`).
-An organization's key is never read back from a row: it is known before the first call.
+An organization's key is never read back from a row: it is known before the first call. `probe` and `probe-other`
+are the KIT's names for the two organizations: the stack's sign-in service lists each under its own slug and its own
+name (the platform's stack: `test-org` "Test Organization", `test-other-org` "Other Test Organization"). A test reads
+a slug off a signed-in client (`client.organization`) and a name off the app's own directory answer — it never writes
+`probe-other` where the app answers what the sign-in service holds, and never a slug where the app shows a name.
+
+**Signed in for real.** `await kit.api.signedIn(persona, { app?, visitKey? })` signs the persona in through the app's
+OWN sign-in over HTTP (`api/session.ts`, `testSessionHelper`) and answers a `TestSignedInClient`: the app api's
+`POST /authenticate/oidc/init` with the entity its web sends (`TEST_SIGN_IN_ENTITY`, client-auth's `DEFAULT_ENTITY`),
+the sign-in service's authorize and interaction chosen by the identity's `loginHint` and persona cookie (a cookie jar
+for that service alone, never a page), the callback, then `POST /authenticate/oidc/process` with the callback's
+parameters and the init address. Its calls go to that app's api only — the app `{ app }` names, else the persona's own
+(the app its area belongs to: the owner's is the app of the admin area), so a test of main's endpoints signs in with
+`{ app: 'main' }`. A client given no app refuses, before sending, a call of a declaration registered only for other
+apps (`TestKitMisconfigured`: "persona … is signed in to app … — its own, kit.api.signedIn was given no app — and …
+is served by app …: sign in there, kit.api.signedIn('…', { app: '…' })"); a client given `{ app }` sends it, the test's
+own choice. Its calls carry the app's own token through a session
+guard under every guard alias, which takes `auth-token-refresh` updates and drops the session on a refused token, as a
+browser does. `profileId` is the token's (the sign-in service's pairwise subject — a row the client owns holds it),
+`organization` the slug the token names at sign-in, `organizationKey` the probe's key for the persona's probe
+organization (the test stack's sign-in service holds its organizations under those keys). What reads a person's
+session at the sign-in service — organizations (list, all, create), members, grants, invitations, rename, owner —
+refuses the probe and answers this client; an organization resolved by its slug (`organizations.entity`) answers the probe.
+- Safety: it follows only addresses on the origin of the identity's `issuer`, so a stack whose sign-in is not its own
+  mock is never driven; it reads no `OIDC_SECRET`, and no message holds a code, a token or a cookie (each value seen
+  is blanked out of the message; no `cause` is attached).
+- `TestKitUnavailable` (plain reason) — no identities file (`VIABLE_TEST_IDENTITIES` unset: a production-mode slot,
+  a local run), an identity naming no `issuer`, or an app whose sign-in leads to another origin. A test author blocks
+  such a criterion as `capability`, quoting it, and never leaves a failing or skipped test for it.
+- `TestKitMisconfigured` — a guest persona, a persona with no identity, or a step that failed (the step, its status
+  and the refusal's typed code).
+- Sign in after the test's reset, once per test: before every test the stack puts its sign-in service's personas,
+  organizations, memberships and grants back as it came up.
+- At e2e level it is the SETUP of a browser test: `kit.api.signedIn(persona)` (the same persona the page signs in as)
+  makes the records the page is then about — the person's own, in their organization — before the page opens.
+- `kit.api.declaration(alias, app?)` — the backend declaration registered under an alias for an app (null when none):
+  how a kit part finds a seed's protocol among the trees `use` was given.
+
+## iam — people and access through the seed
+
+`kit.iam.through(owner, iam?)` → `{ members(), memberOf(persona), grant(persona, permission, resources?),
+revoke(persona, permission, resources?), add(persona, { owner? }), organization(title) }` over the organization
+`owner` acts in (its session's, else the one `api.iam.mine` marks acting). `owner` is a `TestSignedInClient`
+(`kit.api.signedIn('owner')`) — a probe client is refused (`TestKitMisconfigured`): the seed asks the sign-in service
+with the person's own token. `iam` is the seed's tree (`appProtocols.api.iam`); absent, each member is found by its
+alias (`TEST_IAM_SEED_ALIASES`: `api:iam:{mine,members,invite,grant,revoke,create}`) among the owner app's trees.
+- Calls ONLY the seed's own `api.iam.*` handlers; the seed's DTOs are declared by shape in the kit (`TestIamMember`,
+  `TestIamGrant`, `TestIamOrganization`, `TestIamOrganizationList`). A persona is found among the members by its
+  identity's `email` (any case) — only the stack's own personas are reached, never an invented account.
+- `grant`/`revoke` refuse a platform name (`viable--*`, `PLATFORM_PERMISSION_PREFIX`), an area marker
+  (`project--admin`, `project--operator` — `TEST_IAM_AREA_MARKERS`: the platform gives them, the sign-in service
+  answers `runtime:not-grantable` for either; the refusal's message names the persona to use instead) and a persona
+  that is not a member (`add` it first); the app's own refusal (a member who is no owner) is thrown as the call's error.
+- `organization(title)` → `TestKitUnavailable` where `api.iam.mine` answers `tenanted` other than `true` (absent reads
+  false, as the seed's contract says); every member → `TestKitUnavailable` where the run hands out no identities.
+- A grant reaches the grantee's claims once they sign in after it; the stack's per-test reset takes it away.
+- A grant the persona source names (`permissions.<area>`) is where every test starts: the persona holds it for every
+  record of its organization. A person a criterion has without it gets `revoke('<persona>', '<name>')` as the test's
+  first step — a bare revoke takes EVERY grant of the name, a record's own included, so it comes before the
+  application or the test gives one — and signs in after it; the same reset gives the grant back.
+
+## Security of the test helpers
+
+- No new endpoint anywhere: the kit reaches the app's data only through the app's own routes, and its people only
+  app-scoped through the stack's IAM mock (the seed's handlers ask it as the signed-in person).
+- `TestKitUnavailable` where no mock exists — a production-mode slot, the local executor: no identities file.
+- Never a `viable--*` name: `personaHelper.read` drops them from the persona source, `kit.iam` refuses to grant one.
+- No secret, token or cookie in a message, log or artifact: sign-in steps blank every value they saw; a navigation
+  trail keeps origin and path only, long opaque path segments masked (`:id`).
+- Grants made through `kit.iam` are undone by the stack's existing per-test IAM reset — verified in the publisher:
+  `test-stack.ts` gives every job on a stack `VIABLE_TEST_IAM_RESET` (the mock's loopback reset URL),
+  `helpers/job-runner.ts` wraps the kit preload with a `beforeEach` that POSTs it (`CHECK_JOB_STACK_PRELOAD`), and
+  `test-stack/iam.ts` answers with `mock.restore(baseline)` — personas, organizations, memberships and grants as the
+  stack came up (provider sessions stay). It runs BEFORE each test, so the last test's grants live until the stack
+  stops; a reset that fails is tried once more and then fails the test as `TestKitMisconfigured` (the environment's
+  failure, never the app's); the kit's own preloads never call it.
 
 ## data
 
@@ -191,47 +281,117 @@ result, never a throw; no broker, no prefix or no queue declaring the job throws
 producer only — it never consumes; the broker packages load on the first `run`; `close()` releases the
 connections (the kit's own `close` does).
 
+`kit.jobs.settled({ queues?, quietMs = 300, timeoutMs? })` → `{ completed, failed }` waits for work a test does not
+name (a producer's job, a schedule's run): it polls the broker's counts of the watched queues (every queue given when
+`queues` is absent) on the same producer connection, one queue after another, until none is waiting, active or delayed
+for `quietMs`. The counts are the broker's under the stack's prefix — the whole run's, not this test's (a queue that
+removes finished jobs keeps none): take one answer before the action and one after. Refusals as `run`'s
+(`TestKitMisconfigured` naming the declared queues; `TestJobTimeout` naming how many jobs were still busy).
+
+## planning — the stock planning tree
+
+`kit.planning.through(client, tree)` (`tree` = `appProtocols.api.planning`, a `makePlanningProtocols({ definitions:
+true })` tree) → thin calls, no client-planning store or feed; `@owlmeans/planning` loads on the first call:
+- `container(title, { type?, fields? })` — a project-kind card (the ONE project type of the schemas when no type).
+- `stages(container, labels, { type })` — a VALID flow `<type>-stages` at the container's layer: one status per label
+  (kebab keys, a repeat gets `-2`), the first `initial` and planned, the last `terminal` and closed, the ones between
+  in progress, one explicit move `to-<key>` into each from every other; the type declared again there (from
+  `schema.list`) with that flow alone; `schema.define { project, flows, types }` as the caller (the owner). ≥ 2 labels.
+- `card(container, { type, title, status?, fields? })` — `status` (a key or a label) puts it straight into that stage.
+- `move(card, status)` — by the transition of its primary flow at its container's layer that leads there from where it
+  is now (read again), an explicit one first; a miss throws `TestKitMisconfigured` naming where it can move and every
+  status of the flow. `cards(container)` — the cards directly under it, every page.
+- Every write is `execute` with `wait: true`: it answers the committed card.
+
+## upload — the stock upload tree
+
+`kit.upload.through(client, uploads).send(paths | UploadInput[], { open? })` → `{ session, files, refs }` through
+`@owlmeans/client-upload` (`makeUploadClient`, `/node` `fromPaths` for paths — a folder sends every regular file
+under it, symlinks skipped): open, every file with no client precheck (the server decides — a refusal is a rejected
+row of `files`, never a throw), seal. `refs` = `{ session, file }` per accepted file — what the app's record keeps.
+A tree not given to `kit.api.use` → `TestKitMisconfigured`; a failure the server answered → thrown naming the file.
+
+
 ## Personas
 
 `personaHelper.derive(source?)` derives the project's personas from its app map (`apps`), else its
 structure, else the legacy map, with `tenancy`, area `audiences` and extra `permissions`. Order: the
 owner (`owner`); one per area that needs a sign-in, served by its home app (one per audience where
 the area has audiences); `other-org-member` (in `probe-other`) when an area is tenanted; the guest
-(`guest`, `signedIn: false`). Guest areas and the static site part get none of their own. A
+(`guest`, `signedIn: false`). In the stack's sign-in service every organization has an owner: `owner` owns `probe`,
+and `other-org-member`, alone in `probe-other`, owns that one (`iamMockSetupHelper.personasOf`) — signed in, it gives
+grants there and makes what only an owner may. `owner` is also the application's administrator (it holds
+`project--admin`); `other-org-member` holds no marker — the persona of "an organization's owner without administration
+access", never `owner` with the marker taken away. Guest areas and the static site part get none of their own. A
 `TestPersona` carries `key`, `label` (the IAM picker's button name), `app`, `area`, `kind`,
 `organization` and its `organizationKey`, `tenanted`, `permissions` (the area's marker plus extras),
 `signedIn` and `path`; it
 is the platform IAM mock's persona source (`IamMockPersonaSource`) as it is.
 
+`personaHelper.read(dir = 'tests/kit', env = process.env)` → the tree's `PersonaSource`: `<dir>/personas.json`
+(relative to the cwd — the tree's root in a run) parsed as `parse` reads it, every `viable--*` name dropped, and — when
+the file names no tenancy — `IAM_TENANCY`'s (`users`, `operators`). No file → `{}` plus that tenancy; an unreadable
+or malformed file → `TestKitMisconfigured`. The template's `tests/kit/personas.ts` reads exactly this. The publisher
+derives the stack mock's personas and probe identities from `{ ...read(<tree>/tests/kit, {}), apps?, tenancy? }` (the
+stack's app map and tenancy where it has them), so a browser persona holds its `personas.json` grants and an audience
+persona gets an identity; a tree without the file (or with an unreadable one) derives as before.
+
 ## browser
 
-`kit.browser.open({ app?, viewport?, locale?, timezoneId? })` → a session on a fresh context with
+`kit.browser.open({ app?, viewport?, locale?, timezoneId?, consent? })` → a session on a fresh context with
 fixed pages (`BROWSER_SESSION_DEFAULTS` of `@owlmeans/test-ui`: 1280×800, `en-US`, `UTC`, light,
 reduced motion), console and network captured by test-ui's `makeBrowserCapture` — the tabs the page
 opens too, URLs without query or fragment, no `data:` requests, 500 console and 1000 network lines,
 each text cut by viable-common's `reportBoundHelper.message` (the capture's `cut`, ending
-`TEST_TRUNCATION_MARK` like every report); `goto(path)` resolves against the app's web. Playwright's
+`TEST_TRUNCATION_MARK` like every report); `goto(path, { consent? })` resolves against the app's web. Playwright's
 types come through test-ui's re-exports (`Page`, `BrowserContext`, `Locator`, `Route`), so the kit and
 test-ui always name one Playwright.
+
+**Cookie consent.** The kit decides the consent of every page it leads, through test-ui's settle-aware
+`acceptConsent`: it waits until the app's consent store settles — its `[data-consent-dialog]` shown, then
+"Accept all" pressed and the dialog gone; or a decision marked on `<html data-consent="decided|idle">`, which
+returns at once — and leaves a page that never settles as it is.
+- `goto` — an HTML answer only (a JSON or file answer is never waited on), within `TEST_CONSENT_TIMEOUT_MS` (10 s).
+- `signIn` — on the start page (the app refuses a sign-in until consent is given) and again on the page it lands
+  on (another app's path, a cold first paint), each within the sign-in timeout; then the marketing-consent step.
+- `signedOutGate` — after the sign-in screen came, within `TEST_CONSENT_TIMEOUT_MS`.
+- Opt-out (`TestConsentMode` `'ignore'`): `open({ consent: 'ignore' })` or `kit.browser.test(…, { consent: 'ignore' })`
+  for every page of the session (its `goto`, `signIn` and `signedOutGate`), `goto(path, { consent: 'ignore' })` for
+  one page. Such a test decides the consent itself — before a sign-in — and nothing else answers it.
 
 - `signIn(page, persona, { path?, method?, timeoutMs? })` signs in through the test IAM, starting at
   `path`, else at the path `signedOutGate` last opened on that page (the gate the test just met — and
   where the person lands after), else the persona's area, else `/`: the identity's
   cookie when it has one, its `login_hint` added only to authorization requests sent to its issuer,
-  else its button in the persona picker; the cookie and marketing-consent steps answered on the way;
-  done when `[data-require-auth]` is gone. A guest is left signed out; a persona with no identity
+  else its button in the persona picker; the cookie consent answered at the start and where it lands (above),
+  the marketing-consent step after it; done when `[data-require-auth]` is gone. A guest is left signed out; a persona with no identity
   throws `TestKitMisconfigured`.
+- **The return.** A sign-in given a `path`, or started from a `signedOutGate`, must come back there: once the page is
+  back on the app (past the dispatcher) it has `TEST_RETURN_GRACE_MS` (5 s) to reach that pathname, else
+  `TestKitReturnLost(expected, landed, trail)` is thrown at once — never a 30 s locator timeout on the page the test
+  expected. The app's post-sign-in step comes BEFORE the place: a person with a consent still to give is shown the
+  marketing-consent step at its own address (`/consent/marketing`) and returned only once it is answered, so the kit
+  answers it first — whichever shows within the grace, the place or the step — and gives the place the same grace
+  again after it. An app that shows neither, or goes elsewhere after the step, lost the place. Rule: pathnames only, ONE trailing slash ignored, otherwise strict equality (case kept; query and fragment
+  never compared). `trail` is every main-frame address the sign-in passed (origin + path, at most
+  `TEST_NAVIGATION_LIMIT`); `kit.browser.test` saves it as `navigation.json` (kind `log`) beside the other artifacts.
+  A sign-in from the persona's own area (no path, no gate) is not checked.
 - `testIdentitiesHelper.read(path)` reads `VIABLE_TEST_IDENTITIES`: a list or `{ identities }`; `key`
   is read as `persona`, `login_hint` as `loginHint`, and an older file's `cookies` list as the cookie
   on the issuer's host. The entry shape is viable-common's `TestIdentity`.
 - `signedOutGate(page, path)` → `{ loading, signIn }`: whether the gate's loading state painted, then
   the sign-in screen came. The path is remembered for the page: a following `signIn` without a `path`
-  signs in from it.
+  signs in from it. The gate stands at the address of a signed-in area only: a page of the guest area —
+  the app's own address — shows itself to a signed-out visitor (`signIn` is `false` there). Open such a
+  page with `session.goto(path)`; a `signIn` without a `path` then starts from its header's "Sign in".
 - `dialogs(page)` → the one record dialog: `wait({ name? })` after its entry animation, `close()`,
   `clickOutside()`.
-- `kit.browser.test(name, body, { app?, persona?, timeoutMs?, file? })` — a `bun test` case over a
-  fresh page (120 s default); on failure its screenshot, accessibility tree, console and network are saved
-  and recorded, then the failure is rethrown. `capture(session, name)` records them on demand.
+- `kit.browser.test(name, body, { app?, persona?, consent?, timeoutMs?, file? })` — a `bun test` case over a
+  fresh page (120 s default; `consent` as `open`'s); on failure its screenshot, accessibility tree, console and network are saved
+  and recorded, then the failure is rethrown. The evidence covers EVERY session the test has open, the ones its
+  body opened with `open()` included: one tree per open page in `aria.yaml`, the newest session first (they share
+  the bound), the newest page's screenshot, the console and network of all in time order; every one of them is
+  closed with the test. `capture(session, name)` records one session on demand.
 - The accessibility tree (`aria.yaml`, kind `aria`) is the topmost open dialog's when one is visible, else the
   page's `body` — Playwright's `ariaSnapshot`, headed `# the open dialog|the page at <origin+path>` (no query),
   cut at a line past `TEST_ARIA_CHARS` (20 000); a page that gives no tree within `TEST_ARIA_TIMEOUT_MS` leaves none.
@@ -262,7 +422,9 @@ test case to the acceptance criteria it proves; `tagged(title, refs)` takes `<ca
 - Tests import the kit from `tests/kit/index.ts`, never build a second kit per file, and never `kit.api.use`
   a tree the index already registers; `{ app }` goes only on a client meant for that one app's api.
 - Script every model call a test causes; an unscripted call fails the test, never retries into a pass.
+- A browser test leaves the cookie consent to the kit: it never dismisses the dialog, nor widens a locator with
+  `.or()` around it; a test about the consent itself opts out (`consent: 'ignore'`) and decides it.
 - Reset the scratch schema in the test that needs a clean slate; never point `VIABLE_TEST_DB_SCHEMA`
-  at a schema outside `test_*`.
+  at a schema outside `test_*`. A signed-in session (`kit.api.signedIn`, a browser's) opens after the reset.
 - Name every test that proves a criterion with `kit.criteria.name`; an untagged test proves nothing to
   the report.

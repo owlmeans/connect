@@ -17,6 +17,9 @@ export type * from './personas/types.js'
 export * from './api.js'
 export * from './api/consts.js'
 export * from './api/guard.js'
+export * from './api/session.js'
+export * from './api/session/consts.js'
+export type * from './api/session/types.js'
 export type * from './api/types.js'
 
 export * from './data.js'
@@ -36,6 +39,17 @@ export type * from './browser/types.js'
 export * from './bot.js'
 export * from './bot/consts.js'
 export type * from './bot/types.js'
+
+export * from './iam.js'
+export * from './iam/consts.js'
+export type * from './iam/types.js'
+
+export * from './planning.js'
+export * from './planning/consts.js'
+export type * from './planning/types.js'
+
+export * from './upload.js'
+export type * from './upload/types.js'
 
 export * from './criteria.js'
 export type * from './criteria/types.js'

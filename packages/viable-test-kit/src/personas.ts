@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import {
   ADMIN_PERMISSION, AREA_DEFAULT_LABELS, appMapHelper, NO_TENANCY, OPERATOR_PERMISSION, ProjectArea,
   projectStructureHelper, tenancyHelper,
@@ -7,7 +9,8 @@ import { TestKitMisconfigured } from './errors.js'
 import { probeHelper } from './probe.js'
 import { PROBE_ENTITY_PREFIX, PROBE_OTHER_ENTITY } from './probe/consts.js'
 import {
-  GUEST_PERSONA, OTHER_ORG_PERSONA, OWNER_PERSONA, PERSONA_AUDIENCE_MAX, PERSONA_KEY_PATTERN,
+  GUEST_PERSONA, OTHER_ORG_PERSONA, OWNER_PERSONA, PERSONA_AUDIENCE_MAX, PERSONA_KEY_PATTERN, PERSONA_SOURCE_DIR,
+  PERSONA_SOURCE_FILE, PERSONA_TENANCY_ENV, PLATFORM_PERMISSION_PREFIX,
 } from './personas/consts.js'
 import type { PersonaHelper, PersonaSource, TestPersona } from './personas/types.js'
 
@@ -172,6 +175,33 @@ export const createPersonaHelper = (): PersonaHelper => {
     }
   }
 
+  /** The source without the platform's own permission names — no persona holds one. */
+  const withoutPlatform = (source: PersonaSource): PersonaSource => {
+    if (source.permissions == null) return source
+    const permissions = Object.fromEntries(Object.entries(source.permissions)
+      .map(([scope, names]) => [scope, names.filter(name => !name.startsWith(PLATFORM_PERMISSION_PREFIX))]))
+
+    return { ...source, permissions }
+  }
+
+  const read: PersonaHelper['read'] = (dir = PERSONA_SOURCE_DIR, env = process.env) => {
+    const file = resolve(dir, PERSONA_SOURCE_FILE)
+    let raw: string | null = null
+    if (existsSync(file)) {
+      try {
+        raw = readFileSync(file, 'utf8')
+      } catch {
+        throw new TestKitMisconfigured(`persona source ${file} could not be read`)
+      }
+    }
+    const source = withoutPlatform(raw == null ? {} : parse(raw))
+    if (source.tenancy != null) return source
+    const flags = (env[PERSONA_TENANCY_ENV] ?? '').split(/[\s,]+/)
+    const tenancy = { users: flags.includes('users'), operators: flags.includes('operators') }
+
+    return tenancy.users || tenancy.operators ? { ...source, tenancy } : source
+  }
+
   const find: PersonaHelper['find'] = (personas, key) => {
     const found = personas.find(entry => entry.key === key)
     if (found == null) {
@@ -185,7 +215,7 @@ export const createPersonaHelper = (): PersonaHelper => {
     ? personas.find(entry => entry.key === persona) ?? null
     : persona
 
-  return { derive, parse, find, lookup }
+  return { derive, parse, read, find, lookup }
 }
 
 export const personaHelper = createPersonaHelper()

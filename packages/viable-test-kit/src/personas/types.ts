@@ -1,4 +1,5 @@
 import type { AppMap, AreaKey, ProjectArea, ProjectTenancy, StructureRef } from '@owlmeans/viable-common'
+import type { TestEnvSource } from '../env/types.js'
 
 /**
  * What personas are derived from — the project's own records, as a test author or the platform
@@ -61,6 +62,14 @@ export interface PersonaHelper {
   derive: (source?: PersonaSource | null) => TestPersona[]
   /** A persona source read from JSON text. Throws `TestKitMisconfigured` for text that is not one. */
   parse: (raw: string) => PersonaSource
+  /**
+   * The tree's persona source: `<dir>/personas.json` (`dir` resolved against the cwd — the tree's root in a test run —
+   * `tests/kit` when absent) parsed as `parse` reads it, every `viable--*` permission name dropped (the platform's own:
+   * no persona holds one), and — when the file names no tenancy — the tenancy of `env`'s `IAM_TENANCY` (`users`,
+   * `operators`; `process.env` when absent). No file reads as `{}` plus that tenancy. Throws `TestKitMisconfigured` for
+   * a file it cannot read or parse. What `derive` takes: `personaHelper.derive(personaHelper.read())`.
+   */
+  read: (dir?: string, env?: TestEnvSource) => PersonaSource
   /** The persona with `key`. Throws `TestKitMisconfigured` naming the keys there are. */
   find: (personas: readonly TestPersona[], key: string) => TestPersona
   /** A persona given as itself or by key; null for a key none has. */

@@ -45,6 +45,26 @@ export interface TestJobResult<T = unknown> {
   error?: Error
 }
 
+/** How `settled` waits for the project's queues to go quiet. */
+export interface TestJobsSettleOptions {
+  /** The queues to watch, by name; every queue the part was given when absent. */
+  queues?: readonly string[]
+  /** How long nothing may be waiting, active or delayed before the queues count as settled; 300 ms when absent. */
+  quietMs?: number
+  /** How long to wait in all; the part's default (`TEST_JOB_TIMEOUT_MS`, 30 s) when absent. */
+  timeoutMs?: number
+}
+
+/**
+ * What the watched queues hold once they settled: the broker's own counts under the stack's prefix, summed over the
+ * queues — every job the run's stack kept since it came up, not this test's alone (a queue that removes its finished
+ * jobs keeps none). Take one answer before the action and one after to count the action's jobs.
+ */
+export interface TestJobsSettled {
+  completed: number
+  failed: number
+}
+
 /**
  * Runs a named job of the project's job registry inside the test stack: enqueued on the stack's broker under
  * its key prefix, processed by the stack's own worker, awaited to its end.
@@ -58,6 +78,14 @@ export interface TestJobsKit {
    * queue declaring the job (naming the declared ones), and `TestJobTimeout` when it did not end in time.
    */
   run: <T = unknown>(job: string | { alias: string }, request?: TestJobRequest, opts?: TestJobRunOptions) => Promise<TestJobResult<T>>
+  /**
+   * Wait until the project's queues are quiet: polls the broker's counts (the producer connection `run` opens, under the
+   * stack's prefix) until no job of the watched queues is waiting, active or delayed for `quietMs`, then answers their
+   * completed and failed counts — what a test awaits after an action that enqueues work it does not name (a producer's
+   * job, a schedule's run) before it reads the result. Throws `TestKitMisconfigured` without a broker, a prefix or a
+   * queue (naming the declared ones), and `TestJobTimeout` when the queues did not settle in time.
+   */
+  settled: (opts?: TestJobsSettleOptions) => Promise<TestJobsSettled>
   /** The job names the given queues declare, by queue. */
   declared: () => Record<string, string[]>
   /** Release the broker connections; idempotent. A later `run` connects again. */

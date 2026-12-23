@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -10,6 +10,8 @@ import { testIdentitiesHelper } from '../src/browser/identities.js'
 import { TestKitMisconfigured } from '../src/errors.js'
 import { makeTestKit } from '../src/kit.js'
 import { personaHelper } from '../src/personas.js'
+import { PERSONA_SOURCE_DIR, PERSONA_SOURCE_FILE, PERSONA_TENANCY_ENV } from '../src/personas/consts.js'
+import type { PersonaSource } from '../src/personas/types.js'
 import { createRelayModel } from '../src/model/relay.js'
 
 /** Personas derived from the app map, areas, tenancy and audiences, and the sign-in identities file. Offline. */
@@ -21,7 +23,7 @@ afterAll(() => { rmSync(dir, { recursive: true, force: true }) })
 const splitMap = (): AppMap => {
   const map = appMapHelper.defaultFor(['guest', 'user', 'admin', 'operator'])
   map.areas.push({ key: 'dispatch', kind: ProjectArea.Operator, segment: 'dispatch', marker: appMapHelper.markerOf('dispatch'), tenanted: true })
-  map.apps.find(app => app.name === 'backoffice')!.areas.push('dispatch')
+  map.apps.find(app => app.name === 'admin')!.areas.push('dispatch')
 
   return map
 }
@@ -51,10 +53,10 @@ describe('viable-test-kit — personas', () => {
     expect(personas.map(persona => persona.key)).toEqual(['owner', 'user', 'admin', 'operator', 'dispatch', 'other-org-member', 'guest'])
     expect(personaHelper.find(personas, 'admin')).toMatchObject({ app: 'admin', path: '/admin' })
     expect(personaHelper.find(personas, 'dispatch')).toMatchObject({
-      app: 'backoffice', kind: ProjectArea.Operator, permissions: ['project--dispatch'], tenanted: true,
+      app: 'admin', kind: ProjectArea.Operator, permissions: ['project--dispatch'], tenanted: true,
       path: appMapHelper.areaUrlOf(map, 'dispatch'),
     })
-    expect(personaHelper.find(personas, 'dispatch').label).toContain('(backoffice)')
+    expect(personaHelper.find(personas, 'dispatch').label).toContain('(admin)')
     expect(personaHelper.find(personas, 'user').tenanted).toBe(false)
     expect(personaHelper.find(personas, 'other-org-member')).toMatchObject({
       organization: 'probe-other', area: 'operator', permissions: [OPERATOR_PERMISSION], signedIn: true,
@@ -143,5 +145,76 @@ describe('viable-test-kit — sign-in identities', () => {
     expect(kit.browser.identities()).toEqual([{ persona: 'owner', loginHint: 'owner' }])
     expect(kit.persona('owner').permissions).toEqual([ADMIN_PERMISSION])
     expect(kit.usePersonas({ tenancy: { operators: false, users: true } }).map(persona => persona.key)).toContain('other-org-member')
+  })
+})
+
+/**
+ * The reader the template's `tests/kit/personas.ts` carries inline (`viable-agent/packages/template`), with its file
+ * and environment made parameters — what `personaHelper.read` must answer the same as, `viable--*` names aside.
+ */
+const templateReader = (file: string, env: Record<string, string | undefined>): PersonaSource => {
+  const source = existsSync(file) ? personaHelper.parse(readFileSync(file, 'utf8')) : {}
+  if (source.tenancy != null) return source
+  const flags = (env[PERSONA_TENANCY_ENV] ?? '').split(/[\s,]+/)
+  const tenancy = { users: flags.includes('users'), operators: flags.includes('operators') }
+  return tenancy.users || tenancy.operators ? { ...source, tenancy } : source
+}
+
+describe('viable-test-kit — the tree\'s persona source', () => {
+  const treeOf = (source?: object): string => {
+    const tree = mkdtempSync(join(dir, 'tree-'))
+    mkdirSync(join(tree, PERSONA_SOURCE_DIR), { recursive: true })
+    if (source != null) writeFileSync(join(tree, PERSONA_SOURCE_DIR, PERSONA_SOURCE_FILE), JSON.stringify(source))
+
+    return tree
+  }
+
+  test('reads personas.json and IAM_TENANCY as the template\'s reader does', () => {
+    const tree = treeOf({ apps: splitMap(), audiences: { user: ['Buyers'] }, permissions: { user: ['order--list'] } })
+    const env = { [PERSONA_TENANCY_ENV]: 'users, operators' }
+    const read = personaHelper.read(join(tree, PERSONA_SOURCE_DIR), env)
+
+    expect(read).toEqual(templateReader(join(tree, PERSONA_SOURCE_DIR, PERSONA_SOURCE_FILE), env))
+    expect(read.tenancy).toEqual({ users: true, operators: true })
+    expect(personaHelper.derive(read)).toEqual(personaHelper.derive(templateReader(join(tree, PERSONA_SOURCE_DIR, PERSONA_SOURCE_FILE), env)))
+    expect(personaHelper.derive(read).map(persona => persona.key)).toContain('other-org-member')
+    // The file's own tenancy wins over the variable.
+    const own = treeOf({ tenancy: { users: false, operators: true } })
+    expect(personaHelper.read(join(own, PERSONA_SOURCE_DIR), env).tenancy).toEqual({ users: false, operators: true })
+  })
+
+  test('no file reads as {} plus the tenancy of the variable; relative to the cwd by default', () => {
+    const tree = treeOf()
+    expect(personaHelper.read(join(tree, PERSONA_SOURCE_DIR), {})).toEqual({})
+    expect(personaHelper.read(join(tree, PERSONA_SOURCE_DIR), { [PERSONA_TENANCY_ENV]: 'users' }))
+      .toEqual({ tenancy: { users: true, operators: false } })
+
+    const filled = treeOf({ audiences: { user: ['Buyers'] } })
+    const cwd = process.cwd()
+    process.chdir(filled)
+    try {
+      expect(personaHelper.read(undefined, {})).toEqual({ audiences: { user: ['Buyers'] } })
+    } finally {
+      process.chdir(cwd)
+    }
+  })
+
+  test('drops every viable--* permission name — the platform\'s own', () => {
+    const source = {
+      permissions: { user: ['order--list', 'viable--admin'], 'user/Store managers': ['viable--operator', 'store--edit'], admin: ['viable--operator-destructive-action'] },
+    }
+    const tree = treeOf(source)
+    const read = personaHelper.read(join(tree, PERSONA_SOURCE_DIR), {})
+
+    expect(read.permissions).toEqual({ user: ['order--list'], 'user/Store managers': ['store--edit'], admin: [] })
+    const template = templateReader(join(tree, PERSONA_SOURCE_DIR, PERSONA_SOURCE_FILE), {})
+    expect(template.permissions?.user).toContain('viable--admin')
+    expect(personaHelper.derive(read).every(persona => persona.permissions.every(name => !name.startsWith('viable--')))).toBe(true)
+  })
+
+  test('a malformed file is refused naming what is wrong', () => {
+    const tree = treeOf()
+    writeFileSync(join(tree, PERSONA_SOURCE_DIR, PERSONA_SOURCE_FILE), '{ not json')
+    expect(() => personaHelper.read(join(tree, PERSONA_SOURCE_DIR), {})).toThrow(TestKitMisconfigured)
   })
 })

@@ -5,6 +5,7 @@ import { createTestBrowserKit } from './browser.js'
 import { testCriteriaHelper } from './criteria.js'
 import { createTestDataKit } from './data.js'
 import { testEnvHelper } from './env.js'
+import { createTestIamKit } from './iam.js'
 import { createTestJobsKit } from './jobs.js'
 import type { TestKit, TestKitOptions } from './kit/types.js'
 import { modelEndpointHelper } from './model/endpoint.js'
@@ -13,7 +14,9 @@ import { createRelayModel } from './model/relay.js'
 import type { FakeModel } from './model/types.js'
 import { personaHelper } from './personas.js'
 import type { PersonaSource, TestPersona } from './personas/types.js'
+import { testPlanningKit } from './planning.js'
 import { makeProbeIdentity } from './probe/identity.js'
+import { testUploadKit } from './upload.js'
 
 /** A test kit over the environment of a level. */
 export const makeTestKit = (opts: TestKitOptions = {}): TestKit => {
@@ -40,6 +43,7 @@ export const makeTestKit = (opts: TestKitOptions = {}): TestKit => {
     apps: () => env.apps,
     probe: () => probe,
     personas: () => personas,
+    identities: () => env.identities,
     ...(opts.protocols != null ? { protocols: opts.protocols } : {}),
   })
   const data = createTestDataKit({ ...(env.dbSchema != null ? { schema: env.dbSchema } : {}), ...opts.data })
@@ -51,6 +55,8 @@ export const makeTestKit = (opts: TestKitOptions = {}): TestKit => {
     ...(env.artifacts != null ? { artifacts: env.artifacts } : {}),
     chromiumArgs: env.chromiumArgs,
   })
+
+  const iam = createTestIamKit({ identities: () => env.identities, declaration: api.declaration })
 
   const usePersonas: TestKit['usePersonas'] = value => {
     personas = isPersonaList(value) ? [...value] : personaHelper.derive(value)
@@ -68,6 +74,9 @@ export const makeTestKit = (opts: TestKitOptions = {}): TestKit => {
     jobs,
     browser,
     bot: testBotKit,
+    iam,
+    planning: testPlanningKit,
+    upload: testUploadKit,
     criteria: testCriteriaHelper,
     personas: () => [...personas],
     usePersonas,

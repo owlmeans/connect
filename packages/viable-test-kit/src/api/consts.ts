@@ -6,3 +6,9 @@ export const TEST_API_BACKEND_SERVICE = 'viable-test-kit-api'
 
 /** The message prefix of a call the api refused by its status — the one the kit names the request on. */
 export const TEST_API_STATUS_PREFIX = 'api:client:status:'
+
+/**
+ * The header a visitor's key travels in — the one a generated web sends with every api call
+ * (`@/lib/visit`) and its api reads (`@/app/visit`).
+ */
+export const TEST_VISIT_HEADER = 'x-visit-key'

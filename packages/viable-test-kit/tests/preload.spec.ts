@@ -41,7 +41,8 @@ describe('viable-test-kit — environment', () => {
     expect(env.apps).toEqual(apps)
     expect(env.dbSchema).toBe('test_integration')
     expect(env.chromiumArgs).toEqual(['--disable-dev-shm-usage', '--disable-gpu'])
-    expect(env.missing).toEqual([TestEnv.ModelKey, TestEnv.ProbeTicket, TestEnv.Artifacts])
+    // Integration gets the sign-in identities too (`kit.api.signedIn`): a run without a test sign-in service misses them.
+    expect(env.missing).toEqual([TestEnv.ModelKey, TestEnv.ProbeTicket, TestEnv.Identities, TestEnv.Artifacts])
     expect(testEnvHelper.read(TestLevel.Unit, {}).missing).toEqual([TestEnv.ModelUrl, TestEnv.ModelKey, TestEnv.Artifacts])
   })
 
