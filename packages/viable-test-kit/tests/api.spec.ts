@@ -10,6 +10,7 @@ import { contract, openProtocol, protocol, typed } from '@owlmeans/entrypoint'
 import { configureLog, logConfig } from '@owlmeans/log'
 import { route } from '@owlmeans/route'
 import { ProjectArea, TestLevel } from '@owlmeans/viable-common'
+import { TEST_VISIT_HEADER } from '../src/api/consts.js'
 import { TestKitMisconfigured } from '../src/errors.js'
 import { makeTestKit } from '../src/kit.js'
 import type { TestKit } from '../src/kit/types.js'
@@ -24,6 +25,7 @@ import type { TestPersona } from '../src/personas/types.js'
 interface Echo {
   path: string
   auth: string | null
+  visit: string | null
 }
 
 const base = openProtocol(route('api:kit-spec', '/spec'))
@@ -74,7 +76,7 @@ beforeAll(async () => {
   configureLog({ level: 'silent' })
   server = createServer((req: IncomingMessage, res) => {
     if ((req.url ?? '').endsWith('/missing')) { res.writeHead(404, { 'content-type': 'application/json' }).end('{}'); return }
-    const body = JSON.stringify({ path: req.url ?? '', auth: req.headers.authorization ?? null } satisfies Echo)
+    const body = JSON.stringify({ path: req.url ?? '', auth: req.headers.authorization ?? null, visit: String(req.headers[TEST_VISIT_HEADER] ?? '') || null } satisfies Echo)
     res.writeHead(200, { 'content-type': 'application/json' }).end(body)
   })
   await new Promise<void>(resolve => { server.listen(0, '127.0.0.1', resolve) })
@@ -160,6 +162,30 @@ describe('viable-test-kit — api', () => {
     expect((await kit.api.as('user').call(tree.open)).auth).toBeNull()
   })
 
+  test('a guest is one visitor: every call carries its key, as the web sends it, and another guest is another', async () => {
+    const guest = kit.api.guest()
+    // The shape the generated api reads a key by (`VISIT_KEY_SHAPE` of `@/app/visit`).
+    expect(guest.visitKey).toMatch(/^[A-Za-z0-9_-]{22,128}$/)
+    expect((await guest.call(tree.open)).visit).toBe(guest.visitKey)
+    expect((await guest.call(tree.resource, { params: { resId: 'r1' } })).visit).toBe(guest.visitKey)
+    expect(kit.api.guest().visitKey).not.toBe(guest.visitKey)
+    expect((await kit.api.as('guest').call(tree.open)).visit).not.toBeNull()
+  })
+
+  test('a visit is shared by its key; a signed-in client carries one only when given, and a stated header stays', async () => {
+    const guest = kit.api.guest()
+    expect((await kit.api.guest({ visitKey: guest.visitKey! }).call(tree.open)).visit).toBe(guest.visitKey)
+
+    expect((await kit.api.as('user').call(tree.user)).visit).toBeNull()
+    const claiming = await kit.api.as('user', { visitKey: guest.visitKey! }).call(tree.user)
+    expect(claiming.visit).toBe(guest.visitKey)
+    expect(claiming.auth).toContain('probe-user')
+
+    const request = { headers: { 'X-Visit-Key': 'stated-by-the-test-itself' } }
+    expect((await guest.call(tree.open, request)).visit).toBe('stated-by-the-test-itself')
+    expect(request).toEqual({ headers: { 'X-Visit-Key': 'stated-by-the-test-itself' } })
+  })
+
   test('a call the api refuses by status names its method, address, alias and app, keeping the status (4.5-P2-r5)', async () => {
     const refused = await kit.api.as('user').call(tree.missing).then(() => null, (error: Error) => error)
 
@@ -207,7 +233,7 @@ describe('viable-test-kit — api of a project split into apps (F5b-9)', () => {
 
   test('a guest given no app follows the protocol\'s app too', async () => {
     const echo = await split.api.guest().call(checkinTree.desk)
-    expect(echo).toEqual({ path: '/checkin/api/desk', auth: null })
+    expect(echo).toMatchObject({ path: '/checkin/api/desk', auth: null })
   })
 
   test('a client given { app } keeps every call on that app, the refusal naming it and the app the protocol is registered for', async () => {

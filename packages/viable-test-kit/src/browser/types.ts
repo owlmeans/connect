@@ -45,17 +45,37 @@ export interface TestBrowserSession {
   readonly app: TestStackApp | null
   console: () => TestConsoleEntry[]
   network: () => TestNetworkEntry[]
-  /** Go to a path: absolute (`/x`) on the app's web origin, relative against its web URL. */
-  goto: (path?: string) => Promise<void>
+  /**
+   * Go to a path: absolute (`/x`) on the app's web origin, relative against its web URL. An HTML page is then
+   * held until its cookie consent has settled, and a consent dialog it shows is accepted (all categories) —
+   * unless the session was opened with `consent: 'ignore'` or `opts.consent` is `'ignore'`. A page that marks a
+   * settled decision (`<html data-consent="decided">`) returns at once; one that never settles is left after
+   * `TEST_CONSENT_TIMEOUT_MS`.
+   */
+  goto: (path?: string, opts?: TestGotoOptions) => Promise<void>
   /** Close its context; idempotent. */
   close: () => Promise<void>
 }
+
+/**
+ * Who decides the cookie consent of the pages the kit leads: `accept` — the kit accepts a consent dialog that
+ * shows (all categories); `ignore` — the kit answers none, and the test decides it (before a sign-in, which the
+ * app refuses until consent is given).
+ */
+export type TestConsentMode = 'accept' | 'ignore'
 
 export interface TestOpenOptions {
   app?: string
   viewport?: BrowserViewport
   locale?: string
   timezoneId?: string
+  /** Who decides the cookie consent of this session's pages — its `goto`, `signIn` and `signedOutGate`; `accept` by default. */
+  consent?: TestConsentMode
+}
+
+export interface TestGotoOptions {
+  /** `ignore` leaves the consent of this one page to the test; the session's mode when absent. */
+  consent?: TestConsentMode
 }
 
 export interface TestSignInOptions {
@@ -100,6 +120,8 @@ export interface TestBrowserBody {
 
 export interface TestBrowserTestOptions {
   app?: string
+  /** Who decides the cookie consent of the test's page (`TestOpenOptions.consent`). */
+  consent?: TestConsentMode
   /** Signed in as before the body runs. */
   persona?: string | TestPersona
   timeoutMs?: number
@@ -127,21 +149,27 @@ export interface TestBrowserKit {
   open: (opts?: TestOpenOptions) => Promise<TestBrowserSession>
   /**
    * Sign in as a persona through the test IAM: its cookie or `login_hint` when its identity has one,
-   * else its button in the persona picker; the consent dialogs answered on the way. A guest is left as
-   * it is. Without `opts.path` it starts where `signedOutGate` last stood on this page. Throws
-   * `TestKitMisconfigured` for a persona with no identity.
+   * else its button in the persona picker; the cookie consent answered at the start and again on the page it
+   * lands on (each waited for until it settles, within the sign-in timeout; never on a session opened with
+   * `consent: 'ignore'`), the marketing-consent step after it. A guest is left as it is. Without `opts.path` it
+   * starts where `signedOutGate` last stood on this page. Throws `TestKitMisconfigured` for a persona with no
+   * identity, and `TestKitReturnLost` when a sign-in given a path or started from a gate lands elsewhere: once back
+   * on the app it has `TEST_RETURN_GRACE_MS` to reach that pathname (one trailing slash ignored, otherwise strict
+   * equality; query and fragment never compared).
    */
   signIn: (page: Page | TestBrowserSession, persona: string | TestPersona, opts?: TestSignInOptions) => Promise<void>
   /**
-   * Visit a signed-in area signed out: whether the loading state showed, then the sign-in screen. The path
-   * is remembered for the page: a following `signIn` without a `path` signs in from it.
+   * Visit a signed-in area signed out: whether the loading state showed, then the sign-in screen; then the
+   * cookie consent answered as `goto` answers it. The path is remembered for the page: a following `signIn`
+   * without a `path` signs in from it.
    */
   signedOutGate: (page: Page | TestBrowserSession, path: string, opts?: { timeoutMs?: number }) => Promise<TestSignedOutGate>
   /** The dialog helper of a page. */
   dialogs: (page: Page | TestBrowserSession) => TestRecordDialogHelper
   /**
    * A `bun test` case over a fresh page (signed in as `persona` when given); on failure its screenshot,
-   * console and network are saved and recorded in the sidecar before the failure is rethrown.
+   * console and network are saved and recorded in the sidecar before the failure is rethrown — and, for a
+   * `TestKitReturnLost`, the sign-in's navigation trail (`navigation.json`, kind `log`).
    */
   test: (name: string, body: TestBrowserBody, opts?: TestBrowserTestOptions) => void
   /** Save a session's screenshot, console and network now and record them under `name`. */

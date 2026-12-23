@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import { authMiddleware, DEFAULT_GUARD } from '@owlmeans/auth-common'
 import { makeClientContext } from '@owlmeans/client-context'
 import type { ClientConfig, ClientContext } from '@owlmeans/client-context'
@@ -5,14 +6,18 @@ import { bind } from '@owlmeans/client-entrypoint'
 import type { ClientProtocolEntrypoint } from '@owlmeans/client-entrypoint'
 import { AppType } from '@owlmeans/context'
 import { protocols } from '@owlmeans/entrypoint'
-import type { EntrypointProtocolDeclaration, EntrypointTree } from '@owlmeans/entrypoint'
+import type { EntrypointProtocolDeclaration, EntrypointTree, GuardService } from '@owlmeans/entrypoint'
+import { TestEnv } from '@owlmeans/viable-common'
 import type { TestStackApp } from '@owlmeans/viable-common'
 import { createProbeGuard } from './api/guard.js'
-import { TEST_API_BACKEND_SERVICE, TEST_API_CLIENT_SERVICE, TEST_API_STATUS_PREFIX } from './api/consts.js'
-import { TEST_API_ALL_APPS } from './api/consts.local.js'
-import type { TestApiClient, TestApiKit, TestApiKitOptions } from './api/types.js'
+import { testSessionHelper } from './api/session.js'
+import { TEST_API_BACKEND_SERVICE, TEST_API_CLIENT_SERVICE, TEST_API_STATUS_PREFIX, TEST_VISIT_HEADER } from './api/consts.js'
+import { TEST_API_ALL_APPS, TEST_VISIT_KEY_BYTES } from './api/consts.local.js'
+import type { TestApiClient, TestApiKit, TestApiKitOptions, TestSignedInClient } from './api/types.js'
+import type { TestApiClientIdentity } from './api/types.local.js'
+import { testIdentitiesHelper } from './browser/identities.js'
 import { testEnvHelper } from './env.js'
-import { TestKitMisconfigured } from './errors.js'
+import { TestKitMisconfigured, TestKitUnavailable } from './errors.js'
 import { PROBE_ENTITY_PREFIX } from './probe/consts.js'
 import { personaHelper } from './personas.js'
 import { probeHelper } from './probe.js'
@@ -71,7 +76,18 @@ export const makeTestApiKit = (opts: TestApiKitOptions): TestApiKit => {
     return [...kept.values()]
   }
 
-  const contextOf = async (app: TestStackApp, header: (() => string) | null): Promise<ClientContext<ClientConfig>> => {
+  const declaration: TestApiKit['declaration'] = (alias, app) => {
+    const names = app != null && app !== '' ? [app] : [...trees.keys()].filter(key => key !== TEST_API_ALL_APPS)
+    for (const name of names.length > 0 ? names : [TEST_API_ALL_APPS]) {
+      const found = declarationsOf(name).find(entry => entry.alias === alias)
+      if (found != null) return found
+    }
+
+    return null
+  }
+
+  /** A client context of `app`'s api whose guards are `guardOf` each alias — the probe's, a session's or a guest's. */
+  const contextOf = async (app: TestStackApp, guardOf: (alias: string) => GuardService): Promise<ClientContext<ClientConfig>> => {
     const url = new URL(app.apiUrl)
     const declarations = declarationsOf(app.name)
     const backend = {
@@ -98,7 +114,7 @@ export const makeTestApiKit = (opts: TestApiKitOptions): TestApiKit => {
     } as unknown as ClientConfig
     const context = makeClientContext(cfg) as ClientContext<ClientConfig>
     const guards = new Set<string>([DEFAULT_GUARD, ...declarations.flatMap(declaration => declaration.guards)])
-    for (const alias of guards) context.registerService(createProbeGuard(alias, header))
+    for (const alias of guards) context.registerService(guardOf(alias))
     context.registerMiddleware(authMiddleware)
     context.registerEntrypoints(declarations.map(declaration => bind(declaration)))
     await context.configure().init()
@@ -107,25 +123,36 @@ export const makeTestApiKit = (opts: TestApiKitOptions): TestApiKit => {
   }
 
   /**
+   * A call's request carrying the visitor's key, as the project's web sends it — its own when the test states one, and
+   * the request untouched when it is nothing a header can join.
+   */
+  const visiting = (request: unknown, visitKey: string | null): unknown => {
+    if (visitKey == null || (request != null && (typeof request !== 'object' || Array.isArray(request)))) return request
+    const own = (request ?? {}) as { headers?: Record<string, unknown> }
+    if (Object.keys(own.headers ?? {}).some(name => name.toLowerCase() === TEST_VISIT_HEADER)) return request
+
+    return { ...own, headers: { ...own.headers, [TEST_VISIT_HEADER]: visitKey } }
+  }
+
+  /**
    * A client of `appName`'s api (the stack's first when absent). `chosen` — the test named the app itself: every call
    * goes there. Otherwise a call of a declaration given for exactly one OTHER app (`use(tree, app)`) goes to that app's
-   * api, as the same persona in the same organization with the same permissions.
+   * api, as the same persona in the same organization with the same permissions. `visit` is the visitor's key its calls
+   * carry: a guest given none is a new visitor, a signed-in persona given none sends none. `identity` is how a signed-in
+   * client authenticates (its guards, its organization and that organization's key); null for a guest. `home` — a session
+   * opened on the persona's own app because the test named none: a call of a declaration given only for other apps is
+   * refused before it is sent, naming the sign-in that reaches it.
    */
-  const client = (persona: string | null, appName: string | undefined, claim: ProbeClaimInput | null, chosen: boolean): TestApiClient => {
-    const app = testEnvHelper.app(opts.apps(), appName)
-    const header = claim == null
-      ? null
-      : () => {
-          const probe = opts.probe()
-          if (probe == null) {
-            throw new TestKitMisconfigured('a signed-in persona needs the probe ticket: VIABLE_TEST_PROBE_TICKET is not set')
-          }
-
-          return probe.header(claim)
-        }
+  const client = (
+    persona: string | null, appName: string | TestStackApp | undefined, identity: TestApiClientIdentity | null, chosen: boolean,
+    visit?: string, home = false,
+  ): TestApiClient => {
+    const app = typeof appName === 'object' ? appName : testEnvHelper.app(opts.apps(), appName)
+    const visitKey = visit ?? (identity == null ? randomBytes(TEST_VISIT_KEY_BYTES).toString('base64url') : null)
+    const guardOf = identity?.guard ?? ((alias: string) => createProbeGuard(alias, null))
     const built = new Map<string, Promise<ClientContext<ClientConfig>>>()
     const contextFor = async (target: TestStackApp): Promise<ClientContext<ClientConfig>> => {
-      const held = built.get(target.name) ?? contextOf(target, header)
+      const held = built.get(target.name) ?? contextOf(target, guardOf)
       built.set(target.name, held)
 
       return await held
@@ -140,6 +167,15 @@ export const makeTestApiKit = (opts: TestApiKitOptions): TestApiKit => {
     }
 
     const call: TestApiClient['call'] = async (protocol, ...args) => {
+      // A session belongs to one app. Signed in to the persona's own app — the test named none — it cannot reach an
+      // endpoint only another app serves: said here, with the sign-in that does, instead of a 404 from the wrong api
+      // that reads as "not built yet" (SPEC-9BYTN F4: six tests red for that alone).
+      const serving = served.get(protocol)
+      if (home && serving != null && serving.size > 0 && !serving.has(app.name)) {
+        const other = [...serving]
+        throw new TestKitMisconfigured(`persona "${persona}" is signed in to app ${app.name} — its own, kit.api.signedIn was given no app — and`
+          + ` ${protocol.alias} is served by app ${other.join(', ')}: sign in there, kit.api.signedIn('${persona}', { app: '${other[0]}' })`)
+      }
       const target = targetOf(protocol)
       const ready = await contextFor(target)
       if (!ready.hasEntrypoint(protocol.alias)) {
@@ -153,7 +189,7 @@ export const makeTestApiKit = (opts: TestApiKitOptions): TestApiKit => {
       const own = request != null && typeof request === 'object' && !Array.isArray(request)
         ? { ...request as Record<string, unknown>, ...((request as { headers?: unknown }).headers != null ? { headers: { ...(request as { headers: object }).headers } } : {}) }
         : request
-      const sent = (request === undefined ? [] : [own, ...rest]) as typeof args
+      const sent = (request === undefined && visitKey == null ? [] : [visiting(own, visitKey), ...rest]) as typeof args
 
       const entrypoint = ready.entrypoint<ClientProtocolEntrypoint<typeof protocol>>(protocol.alias)
       try {
@@ -172,16 +208,34 @@ export const makeTestApiKit = (opts: TestApiKitOptions): TestApiKit => {
       }
     }
 
-    const organization = claim == null ? null : claim.organization ?? PROBE_ENTITY_PREFIX
-
     return {
       persona,
       app: app.name,
-      organization,
-      // One the probe refuses (not a probe organization) has no key; its calls are refused by the header.
-      organizationKey: organization?.startsWith(PROBE_ENTITY_PREFIX) === true ? probeHelper.organizationKeyOf(organization) : null,
+      organization: identity?.organization ?? null,
+      organizationKey: identity?.organizationKey ?? null,
+      visitKey,
       call,
       context,
+    }
+  }
+
+  /** The probe's identity of a claim: its header on every guard, its organization and that organization's key. */
+  const probeIdentityOf = (claim: ProbeClaimInput): TestApiClientIdentity => {
+    const header = (): string => {
+      const probe = opts.probe()
+      if (probe == null) {
+        throw new TestKitMisconfigured('a signed-in persona needs the probe ticket: VIABLE_TEST_PROBE_TICKET is not set')
+      }
+
+      return probe.header(claim)
+    }
+    const organization = claim.organization ?? PROBE_ENTITY_PREFIX
+
+    return {
+      guard: alias => createProbeGuard(alias, header),
+      organization,
+      // One the probe refuses (not a probe organization) has no key; its calls are refused by the header.
+      organizationKey: organization.startsWith(PROBE_ENTITY_PREFIX) ? probeHelper.organizationKeyOf(organization) : null,
     }
   }
 
@@ -190,20 +244,46 @@ export const makeTestApiKit = (opts: TestApiKitOptions): TestApiKit => {
     const key = typeof persona === 'string' ? persona : persona.key
     // The persona's app and the stack's first are defaults, not a choice: only `{ app }` pins every call to one api.
     const chosen = asOpts.app != null && asOpts.app !== ''
-    if (known != null && !known.signedIn) return client(null, asOpts.app ?? known.app, null, chosen)
+    if (known != null && !known.signedIn) return client(null, asOpts.app ?? known.app, null, chosen, asOpts.visitKey)
 
-    return client(key, asOpts.app ?? known?.app, {
+    return client(key, asOpts.app ?? known?.app, probeIdentityOf({
       persona: key,
       organization: asOpts.organization ?? known?.organization ?? PROBE_ENTITY_PREFIX,
       permissions: asOpts.permissions ?? known?.permissions ?? [],
-    }, chosen)
+    }), chosen, asOpts.visitKey)
+  }
+
+  const signedIn: TestApiKit['signedIn'] = async (persona, signOpts = {}) => {
+    const known = personaHelper.lookup(opts.personas(), persona)
+    const key = typeof persona === 'string' ? persona : persona.key
+    if (known != null && !known.signedIn) {
+      throw new TestKitMisconfigured(`persona "${key}" does not sign in — call as it with kit.api.guest()`)
+    }
+    const app = testEnvHelper.app(opts.apps(), signOpts.app ?? known?.app)
+    const path = opts.identities?.() ?? testEnvHelper.value(TestEnv.Identities)
+    if (path == null || path === '') {
+      throw new TestKitUnavailable(`this run hands out no sign-in identities (${TestEnv.Identities} is not set): no test sign-in`
+        + ' service runs beside the app here (a production-mode slot or a local run)')
+    }
+    const identity = testIdentitiesHelper.read(path).find(entry => entry.persona === key)
+    if (identity == null) throw new TestKitMisconfigured(`no sign-in identity for persona "${key}" (${TestEnv.Identities})`)
+    const session = await testSessionHelper.open(app, identity)
+    // The stack's sign-in service holds each organization under the key the probe derives for it: the persona's.
+    const organization = known?.organization ?? PROBE_ENTITY_PREFIX
+    const signed = client(key, app, {
+      guard: alias => testSessionHelper.guard(alias, session),
+      organization: session.organization,
+      organizationKey: organization.startsWith(PROBE_ENTITY_PREFIX) ? probeHelper.organizationKeyOf(organization) : null,
+    }, true, signOpts.visitKey, signOpts.app == null || signOpts.app === '')
+
+    return { ...signed, persona: key, profileId: session.profileId } satisfies TestSignedInClient
   }
 
   const guest: TestApiKit['guest'] = (guestOpts = {}) =>
-    client(null, guestOpts.app, null, guestOpts.app != null && guestOpts.app !== '')
+    client(null, guestOpts.app, null, guestOpts.app != null && guestOpts.app !== '', guestOpts.visitKey)
 
   const organizationKeyOf: TestApiKit['organizationKeyOf'] = (organization = PROBE_ENTITY_PREFIX) =>
     probeHelper.organizationKeyOf(organization)
 
-  return { use, as, guest, organizationKeyOf }
+  return { use, as, signedIn, guest, organizationKeyOf, declaration }
 }

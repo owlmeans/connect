@@ -43,6 +43,11 @@ describe('viable-test-kit — jobs, refused', () => {
     await expect(jobs.run('job:missing')).rejects.toThrow('spec-jobs: job:echo, job:refuse; spec-idle: job:nobody')
     await expect(jobs.run('job:echo', {}, { queue: IDLE_QUEUE })).rejects.toThrow(/no queue "spec-idle" declares the job "job:echo"/)
     expect(jobs.declared()).toEqual({ 'spec-jobs': ['job:echo', 'job:refuse'], 'spec-idle': ['job:nobody'] })
+    // `settled` refuses the same way: no queues, a queue the registry lacks, no broker.
+    await expect(createTestJobsKit().settled()).rejects.toThrow(/no job queues/)
+    await expect(jobs.settled({ queues: ['spec-none'] })).rejects.toThrow('no queue "spec-none" in the registry (spec-jobs, spec-idle)')
+    await expect(jobs.settled()).rejects.toThrow(/VALKEY_URL is not set/)
+    await expect(createTestJobsKit({ queues, url: 'redis://127.0.0.1:1' }).settled()).rejects.toThrow(/VALKEY_PREFIX is not set/)
     // A queue given again by name is kept as it was.
     jobs.use([{ name: QUEUE, jobs: ['job:other'] }])
     expect(jobs.declared()[QUEUE]).toEqual(['job:echo', 'job:refuse'])
@@ -96,7 +101,13 @@ if (url == null) {
       apply: async () => {
         const service = worker.service<RedisQueueWorkerService>(QUEUE_ALIAS)
         // What a bound queued entrypoint replies: `{ value, outcome? }`, or a refusal.
-        service.process<JobEnvelope, unknown>(QUEUE, 'job:echo', async job => ({ value: { echoed: job.data.body, alias: job.data.alias }, outcome: 'done' }))
+        service.process<JobEnvelope, unknown>(QUEUE, 'job:echo', async job => {
+          // A body naming `delayMs` keeps the job active that long — what `settled` waits out.
+          const delay = (job.data.body as { delayMs?: number } | undefined)?.delayMs
+          if (delay != null) await new Promise(resolve => setTimeout(resolve, delay))
+
+          return { value: { echoed: job.data.body, alias: job.data.alias }, outcome: 'done' }
+        })
         service.process<JobEnvelope, unknown>(QUEUE, 'job:refuse', async () => { throw new Error('deliberate refusal') })
       },
     })
@@ -135,6 +146,31 @@ if (url == null) {
         expect((await jobs.run('job:echo', { body: 'again' })).value).toMatchObject({ echoed: 'again' })
       } finally {
         await jobs.close()
+        await jobs.close()
+      }
+    }, 60_000)
+
+    test('settled waits until the watched queues are quiet, answers their counts, and times out on a queue never consumed', async () => {
+      process.env.VALKEY_URL = url
+      process.env.VALKEY_PREFIX = prefix
+      const jobs = createTestJobsKit({ queues })
+      try {
+        const before = await jobs.settled({ queues: [QUEUE] })
+        const pending = jobs.run('job:echo', { body: { delayMs: 800 } })
+        await new Promise(resolve => setTimeout(resolve, 150))
+        const started = Date.now()
+        const after = await jobs.settled({ queues: [QUEUE], quietMs: 200 })
+        expect(Date.now() - started).toBeGreaterThanOrEqual(400)
+        expect(after.completed).toBe(before.completed + 1)
+        expect(after.failed).toBe(before.failed)
+        expect((await pending).state).toBe('completed')
+
+        // A job nobody takes keeps its queue busy: the wait ends named, never a hang — and the part connects again.
+        await expect(jobs.run('job:nobody', {}, { timeoutMs: 300 })).rejects.toBeInstanceOf(TestJobTimeout)
+        await expect(jobs.settled({ queues: [IDLE_QUEUE], timeoutMs: 800 })).rejects.toThrow(/did not settle within 800 ms \(\d+ jobs? still waiting, active or delayed\)/)
+        await expect(jobs.settled({ timeoutMs: 800 })).rejects.toBeInstanceOf(TestJobTimeout)
+        expect((await jobs.settled({ queues: [QUEUE] })).completed).toBe(after.completed)
+      } finally {
         await jobs.close()
       }
     }, 60_000)

@@ -5,23 +5,25 @@ import { BROWSER_SESSION_DEFAULTS, browserHelper, makeBrowserCapture, makePageHe
 import type { BrowserCapture } from '@owlmeans/test-ui'
 import { logger } from '@owlmeans/log'
 import { reportBoundHelper, TestEnv } from '@owlmeans/viable-common'
-import type { TestStackApp } from '@owlmeans/viable-common'
+import type { TestArtifact, TestStackApp } from '@owlmeans/viable-common'
 import { makeArtifactWriter } from './browser/artifacts.js'
 import { callerHelper } from './browser/caller.js'
 import {
   DISPATCHER_SEGMENT, LOGIN_METHOD_SELECTOR, LOGIN_TERMS_SELECTOR, MARKETING_CONSENT_SELECTOR, PANEL_LOADING_SELECTOR,
   REQUIRE_AUTH_SELECTOR, TEST_ARTIFACTS_DEFAULT_DIR, TEST_BROWSER_LOCALE, TEST_BROWSER_TEST_TIMEOUT_MS,
-  TEST_BROWSER_TIMEZONE, TEST_BROWSER_VIEWPORT, TEST_CONSOLE_LIMIT, TEST_NETWORK_LIMIT, TEST_SETTLE_TIMEOUT_MS,
-  TEST_SIGN_IN_TIMEOUT_MS,
+  TEST_BROWSER_TIMEZONE, TEST_BROWSER_VIEWPORT, TEST_CONSENT_TIMEOUT_MS, TEST_CONSOLE_LIMIT, TEST_NETWORK_LIMIT,
+  TEST_RETURN_GRACE_MS, TEST_SETTLE_TIMEOUT_MS, TEST_SIGN_IN_TIMEOUT_MS,
 } from './browser/consts.js'
 import { makeRecordDialogHelper } from './browser/dialog.js'
 import { testIdentitiesHelper } from './browser/identities.js'
+import { navigationHelper } from './browser/navigation.js'
 import type {
-  TestBrowserKit, TestBrowserKitOptions, TestBrowserSession, TestConsoleEntry, TestIdentity, TestNetworkEntry,
+  TestBrowserKit, TestBrowserKitOptions, TestBrowserSession, TestConsentMode, TestConsoleEntry, TestIdentity,
+  TestNetworkEntry,
 } from './browser/types.js'
-import type { ArtifactWriter } from './browser/types.local.js'
+import type { ArtifactWriter, NavigationRecord } from './browser/types.local.js'
 import { testEnvHelper } from './env.js'
-import { TestKitMisconfigured } from './errors.js'
+import { TestKitMisconfigured, TestKitReturnLost } from './errors.js'
 import { personaHelper } from './personas.js'
 
 const log = logger('viable-test-kit:browser')
@@ -31,8 +33,12 @@ export const createTestBrowserKit = (opts: TestBrowserKitOptions): TestBrowserKi
   let identities: TestIdentity[] | null = null
   let writer: ArtifactWriter | null = null
   let watchers = 0
+  /** Every session the running test has open, its own first: its evidence and its cleanup cover them all. */
+  let running: TestBrowserSession[] | null = null
   /** The URL `signedOutGate` last opened on a page: where a `signIn` with no `path` starts on it. */
   const gated = new WeakMap<Page, string>()
+  /** The pages of sessions opened with `consent: 'ignore'`: their test decides the cookie consent itself. */
+  const manual = new WeakSet<Page>()
 
   const isSession = (target: Page | TestBrowserSession): target is TestBrowserSession =>
     (target as Partial<TestBrowserSession>).page != null && typeof (target as Partial<TestBrowserSession>).console === 'function'
@@ -48,6 +54,16 @@ export const createTestBrowserKit = (opts: TestBrowserKitOptions): TestBrowserKi
 
   const appOf = (name?: string | null): TestStackApp | null =>
     opts.apps().length === 0 ? null : testEnvHelper.app(opts.apps(), name)
+
+  /**
+   * Answer the cookie consent of the page the kit just led, unless its test decides it: held until the consent
+   * store settles — its dialog shown (accepted, all categories), or a decision marked on `<html data-consent>`
+   * (at once) — within `timeout`; a page that never settles is left as it is.
+   */
+  const decideConsent = async (page: Page, timeout: number, mode?: TestConsentMode): Promise<void> => {
+    if ((mode ?? (manual.has(page) ? 'ignore' : 'accept')) === 'ignore') return
+    await makePageHelper(page).acceptConsent({ timeout })
+  }
 
   /** A page's console lines as an artifact records them. */
   const consoleOf = (capture: BrowserCapture): TestConsoleEntry[] => capture.entries().console.map(entry => ({
@@ -79,6 +95,7 @@ export const createTestBrowserKit = (opts: TestBrowserKitOptions): TestBrowserKi
       reducedMotion: BROWSER_SESSION_DEFAULTS.reducedMotion,
     })
     const page = await context.newPage()
+    if (openOpts.consent === 'ignore') manual.add(page)
     // The tabs the page opens are captured too: a failure there leaves its lines in the same artifacts.
     // Texts cut as every report of the kit is cut (`TEST_TRUNCATION_MARK`).
     const capture = makeBrowserCapture(page, {
@@ -87,14 +104,18 @@ export const createTestBrowserKit = (opts: TestBrowserKitOptions): TestBrowserKi
     })
     context.on('page', capture.attach)
     let closed = false
-
-    return {
+    const session: TestBrowserSession = {
       page,
       context,
       app,
       console: () => consoleOf(capture),
       network: () => networkOf(capture),
-      goto: async (path = '/') => { await page.goto(urlOf(app, path), { waitUntil: 'domcontentloaded' }) },
+      goto: async (path = '/', gotoOpts = {}) => {
+        const response = await page.goto(urlOf(app, path), { waitUntil: 'domcontentloaded' })
+        // Only a page can show the consent: a JSON or a file answer is never waited on.
+        const type = response?.headers()['content-type']
+        if (type == null || type.includes('html')) await decideConsent(page, TEST_CONSENT_TIMEOUT_MS, gotoOpts.consent)
+      },
       close: async () => {
         if (closed) return
         closed = true
@@ -103,6 +124,9 @@ export const createTestBrowserKit = (opts: TestBrowserKitOptions): TestBrowserKi
         await context.close().catch(() => undefined)
       },
     }
+    running?.push(session)
+
+    return session
   }
 
   const identitiesOf: TestBrowserKit['identities'] = () => {
@@ -147,12 +171,16 @@ export const createTestBrowserKit = (opts: TestBrowserKitOptions): TestBrowserKi
       await route.continue({ url: url.href })
     }
     if (hint != null && issuer != null) await context.route(authorizing, addHint)
+    const trail = navigationHelper.watch(page)
     try {
       // The gate the test just met is where the person signs in from — and where they land after it.
-      const start = signOpts.path != null ? urlOf(app, signOpts.path) : gated.get(page) ?? urlOf(app, known?.path ?? '/')
+      const from = signOpts.path != null ? urlOf(app, signOpts.path) : gated.get(page)
+      const start = from ?? urlOf(app, known?.path ?? '/')
       await page.goto(start, { waitUntil: 'domcontentloaded' })
       const helper = makePageHelper(page)
-      await helper.acceptConsent()
+      // The app refuses a sign-in until consent is given: decided here once the store has settled, however long a
+      // cold app takes to mount — never a fixed short look that a slow first paint outlasts.
+      await decideConsent(page, timeout)
       const methods = page.locator(LOGIN_METHOD_SELECTOR)
       await methods.first().waitFor({ state: 'visible', timeout })
       const terms = page.locator(LOGIN_TERMS_SELECTOR).first()
@@ -169,12 +197,40 @@ export const createTestBrowserKit = (opts: TestBrowserKitOptions): TestBrowserKi
       ])
       if (first === 'picker' && !returned(new URL(page.url()))) await picker.click({ timeout })
       await back
-      // The post-sign-in consent step shows only when something is pending: look once the landing has
-      // settled, rather than wait out the helper's own timeout on every sign-in that has none.
-      await page.waitForLoadState('networkidle', { timeout: TEST_SETTLE_TIMEOUT_MS }).catch(() => undefined)
-      if (await page.locator(MARKETING_CONSENT_SELECTOR).count() > 0) await helper.answerMarketingConsent({ timeout })
+      // What the app shows after a sign-in, answered wherever it stands: the cookie consent of the page it landed on
+      // (another app's path, a cold first paint — one the gate never showed), then the marketing-consent step, shown
+      // only while something is pending — looked for once the landing has settled, never waited out on every sign-in.
+      const answerStep = async (): Promise<void> => {
+        await decideConsent(page, timeout)
+        await page.waitForLoadState('networkidle', { timeout: TEST_SETTLE_TIMEOUT_MS }).catch(() => undefined)
+        if (await page.locator(MARKETING_CONSENT_SELECTOR).count() > 0) await helper.answerMarketingConsent({ timeout })
+      }
+      // A sign-in from a gate or a path returns there: pathnames compared, one trailing slash ignored, else exactly
+      // (query and fragment never). Given a moment to restore the place itself, an app that lost it fails here, named.
+      const target = from != null ? new URL(from) : null
+      if (target != null && target.origin === webOrigin && !target.pathname.includes(DISPATCHER_SEGMENT)) {
+        const expected = navigationHelper.pathOf(target.pathname)
+        const arrived = (url: URL): boolean => url.origin === webOrigin && navigationHelper.pathOf(url.pathname) === expected
+        const grace = Math.min(TEST_RETURN_GRACE_MS, timeout)
+        const arrival = async (): Promise<boolean> => arrived(new URL(page.url()))
+          || await page.waitForURL(arrived, { timeout: grace, waitUntil: 'commit' }).then(() => true, () => false)
+        if (!arrived(new URL(page.url()))) {
+          // The app's post-sign-in step comes BEFORE the place: a person with a consent still to give is shown that
+          // step at its own address, and returned only once it is answered — so it is answered here, then the place
+          // is awaited. Whichever shows first decides; an app that shows neither lost the place.
+          const step = page.locator(MARKETING_CONSENT_SELECTOR).first()
+          const met = await Promise.race([
+            page.waitForURL(arrived, { timeout: grace, waitUntil: 'commit' }).then(() => 'place' as const, () => null),
+            step.waitFor({ state: 'visible', timeout: grace }).then(() => 'step' as const, () => null),
+          ])
+          if (met === 'step' && !arrived(new URL(page.url()))) await answerStep()
+        }
+        if (!await arrival()) throw new TestKitReturnLost(expected, new URL(page.url()).pathname, trail.list())
+      }
+      await answerStep()
       await page.locator(REQUIRE_AUTH_SELECTOR).first().waitFor({ state: 'detached', timeout })
     } finally {
+      trail.stop()
       if (hint != null && issuer != null) await context.unroute(authorizing, addHint).catch(() => undefined)
     }
   }
@@ -202,29 +258,47 @@ export const createTestBrowserKit = (opts: TestBrowserKitOptions): TestBrowserKi
     await page.goto(url, { waitUntil: 'domcontentloaded' })
     const signIn = await page.locator(LOGIN_METHOD_SELECTOR).first().waitFor({ state: 'visible', timeout })
       .then(() => true, () => false)
+    await decideConsent(page, TEST_CONSENT_TIMEOUT_MS)
 
     return { loading, signIn }
   }
 
-  const capture: TestBrowserKit['capture'] = async (session, name, file) => {
+  const save = async (
+    sessions: readonly TestBrowserSession[], name: string, file?: string, navigation?: NavigationRecord,
+  ): Promise<TestArtifact[]> => {
     writer ??= makeArtifactWriter(resolve(opts.artifacts ?? testEnvHelper.value(TestEnv.Artifacts)
       ?? join(process.cwd(), TEST_ARTIFACTS_DEFAULT_DIR)))
 
-    return await writer.write(session, name, file)
+    return await writer.write(sessions, name, file, navigation)
   }
+
+  const capture: TestBrowserKit['capture'] = async (session, name, file) => await save([session], name, file)
 
   const test: TestBrowserKit['test'] = (name, body, testOpts = {}) => {
     const file = testOpts.file ?? callerHelper.file()
     bunTest(name, async () => {
-      const session = await open({ ...(testOpts.app != null ? { app: testOpts.app } : {}) })
+      const sessions: TestBrowserSession[] = []
+      running = sessions
       try {
+        const session = await open({
+          ...(testOpts.app != null ? { app: testOpts.app } : {}),
+          ...(testOpts.consent != null ? { consent: testOpts.consent } : {}),
+        })
         if (testOpts.persona != null) await signIn(session, testOpts.persona)
         await body(session)
       } catch (error) {
-        await capture(session, name, file).catch(failure => { log.warn('Could not save a failed test\'s artifacts', failure) })
+        // The newest first: a second person's page is opened to be looked at, and is most often the one that failed.
+        if (sessions.length > 0) {
+          const navigation = error instanceof TestKitReturnLost
+            ? { expected: error.expected, landed: error.landed, trail: error.trail }
+            : undefined
+          await save([...sessions].reverse(), name, file, navigation)
+            .catch(failure => { log.warn('Could not save a failed test\'s artifacts', failure) })
+        }
         throw error
       } finally {
-        await session.close()
+        running = null
+        await Promise.all(sessions.map(async session => { await session.close() }))
       }
     }, testOpts.timeoutMs ?? TEST_BROWSER_TEST_TIMEOUT_MS)
   }

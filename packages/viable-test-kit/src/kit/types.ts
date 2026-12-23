@@ -7,10 +7,13 @@ import type { TestBrowserKit, TestBrowserSession, TestSignInOptions } from '../b
 import type { TestCriteriaHelper } from '../criteria/types.js'
 import type { TestDataKit, TestDataOptions, TestResetResult } from '../data/types.js'
 import type { TestKitEnv } from '../env/types.js'
+import type { TestIamKit } from '../iam/types.js'
 import type { TestJobsKit, TestJobsOptions } from '../jobs/types.js'
 import type { FakeModel } from '../model/types.js'
 import type { PersonaSource, TestPersona } from '../personas/types.js'
+import type { TestPlanningKit } from '../planning/types.js'
 import type { ProbeIdentity } from '../probe/types.js'
+import type { TestUploadKit } from '../upload/types.js'
 
 export interface TestKitOptions {
   /** The level; `unit` when absent. */
@@ -46,6 +49,12 @@ export interface TestKit {
   readonly jobs: TestJobsKit
   readonly browser: TestBrowserKit
   readonly bot: TestBotKit
+  /** People and access of a signed-in owner's organization, through the seed's own `api.iam.*` handlers. */
+  readonly iam: TestIamKit
+  /** Planning records through the project's stock planning mount (`appProtocols.api.planning`). */
+  readonly planning: TestPlanningKit
+  /** Upload sessions through the project's stock upload mount. */
+  readonly upload: TestUploadKit
   readonly criteria: TestCriteriaHelper
   /** The current personas. */
   personas: () => TestPersona[]

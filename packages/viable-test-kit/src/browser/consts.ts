@@ -17,6 +17,12 @@ export const TEST_BROWSER_TIMEZONE: string = BROWSER_SESSION_DEFAULTS.timezoneId
 /** How long a sign-in may take, end to end. */
 export const TEST_SIGN_IN_TIMEOUT_MS = 30_000
 
+/**
+ * How long a page the kit went to may take to settle its cookie consent — the dialog shown, or a decision
+ * marked on `<html data-consent>` — before the kit leaves it; a marked page answers at once.
+ */
+export const TEST_CONSENT_TIMEOUT_MS = 10_000
+
 /** How long a dialog may take to open and settle. */
 export const TEST_DIALOG_TIMEOUT_MS = 10_000
 
@@ -86,3 +92,15 @@ export const TEST_ARIA_DIALOG_SELECTOR = '[role="dialog"]:visible, [role="alertd
 
 /** The sidecar beside the artifacts that maps each failed case to its files, and its shape version. */
 export { TEST_ARTIFACTS_SIDECAR, TEST_ARTIFACTS_SIDECAR_VERSION } from '@owlmeans/viable-common'
+
+/**
+ * How long a sign-in that started from a gate or a path may take, once it is back on the app, to reach that path
+ * — an app that restores the place on its own landing page (a client-side redirect) is given this long.
+ */
+export const TEST_RETURN_GRACE_MS = 5_000
+
+/** The most main-frame addresses one sign-in's navigation trail keeps (the latest). */
+export const TEST_NAVIGATION_LIMIT = 50
+
+/** The navigation trail of a sign-in that lost its return — beside the failed case's other artifacts. */
+export const TEST_NAVIGATION_FILE = 'navigation.json'

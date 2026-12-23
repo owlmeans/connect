@@ -12,3 +12,9 @@ export const TEST_JOB_TIMEOUT_MS = 30_000
 
 /** The service name of the kit's producer context. */
 export const TEST_JOBS_SERVICE = 'viable-test-kit-jobs'
+
+/** How long nothing may be waiting, active or delayed before `settled` answers, unless told otherwise. */
+export const TEST_JOBS_QUIET_MS = 300
+
+/** How often `settled` reads the queues' counts. */
+export const TEST_JOBS_POLL_MS = 100

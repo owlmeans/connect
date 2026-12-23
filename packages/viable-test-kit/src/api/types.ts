@@ -18,6 +18,20 @@ export interface TestApiAsOptions {
   organization?: string
   /** The permission names; the persona's, else none. */
   permissions?: readonly string[]
+  /**
+   * The visit the calls belong to. A guest without one is a NEW visitor; pass another client's `visitKey` to call as the
+   * same visitor — or, on a signed-in client, as the person that visitor signed in as. A signed-in client sends none
+   * unless it is given.
+   */
+  visitKey?: string
+}
+
+/** How a persona signs in over HTTP (`kit.api.signedIn`). */
+export interface TestSignedInOptions {
+  /** The app to sign in on — every call goes to its api; the persona's app, else the stack's first, when absent. */
+  app?: string
+  /** The visit the calls belong to, as `TestApiAsOptions.visitKey`; none is sent when absent. */
+  visitKey?: string
 }
 
 /** A client of one app's api acting as one persona (or as a guest). */
@@ -29,13 +43,21 @@ export interface TestApiClient {
    * other app, which goes to that app's api.
    */
   readonly app: string
-  /** The probe organization the calls act in (`probe`, `probe-other`, …); null for a guest. */
+  /**
+   * The organization the calls act in: the probe organization (`probe`, `probe-other`, …) of a probe client, the
+   * organization slug a signed-in session names at sign-in; null for a guest.
+   */
   readonly organization: string | null
   /**
-   * That organization's KEY as the test api derives it — what the organization column of a row this
-   * client's calls write holds; null for a guest.
+   * That organization's KEY — what the organization column of a row this client's calls write holds; null for a
+   * guest. The test stack's sign-in service holds each organization under the key the probe derives for it.
    */
   readonly organizationKey: string | null
+  /**
+   * The visitor's key every call carries, as the project's web sends it: a guest's own, the one a signed-in client was
+   * given, else null. A call whose request states the header itself keeps it.
+   */
+  readonly visitKey: string | null
   /**
    * Call a protocol of the project — typed by its declaration. Rejects as the client entrypoint
    * does for a refused call (its message naming the method, the address, the alias, the persona and
@@ -48,6 +70,13 @@ export interface TestApiClient {
   context: () => Promise<ClientContext<ClientConfig>>
 }
 
+/** A client signed in through the app's own sign-in: its calls carry the token the app issued. */
+export interface TestSignedInClient extends TestApiClient {
+  readonly persona: string
+  /** The id the app knows the person by (the sign-in service's pairwise subject) — what a row it owns holds. */
+  readonly profileId: string
+}
+
 export interface TestApiKitOptions {
   /** The test stack's apps; read when a client is built. */
   apps: () => readonly TestStackApp[]
@@ -57,12 +86,14 @@ export interface TestApiKitOptions {
   personas: () => readonly TestPersona[]
   /** Protocol trees bound in every client from the start. */
   protocols?: EntrypointTree | readonly EntrypointTree[]
+  /** The personas' sign-in identities file; `VIABLE_TEST_IDENTITIES` when absent. Read when a persona signs in. */
+  identities?: () => string | undefined
 }
 
 /**
  * Calls the project's own api by its protocol declarations (`sources/common/src/entrypoints.ts`),
  * through the same client-entrypoint composition its web uses, authenticated as a persona by the
- * probe header.
+ * probe header (`as`) or by a session the app's own sign-in issued (`signedIn`).
  */
 export interface TestApiKit {
   /**
@@ -77,8 +108,24 @@ export interface TestApiKit {
    * organization `probe` and the permissions given). A persona that is not signed in acts as a guest.
    */
   as: (persona: string | TestPersona, opts?: TestApiAsOptions) => TestApiClient
-  /** A client with no authentication. */
-  guest: (opts?: Pick<TestApiAsOptions, 'app'>) => TestApiClient
+  /**
+   * A client signed in as a persona through the app's own sign-in, over HTTP against the test stack's sign-in service
+   * (no page, no secret): its calls carry the app's own token and take the app's updates of it, so what reads the
+   * person's session at the sign-in service — organizations (list, all, create), members, grants, invitations,
+   * rename, owner — answers as for that person in a browser. Every call goes to the app it signed in on. Sign in after
+   * the test's reset, once per test: the stack puts the sign-in service's people and organizations back before each.
+   * Throws `TestKitUnavailable` where the run hands out no sign-in identities (`VIABLE_TEST_IDENTITIES`: a
+   * production-mode slot, a local run) or the app signs in elsewhere; `TestKitMisconfigured` for a persona with no
+   * identity or a step that failed. No message holds a code, a token or a cookie.
+   */
+  signedIn: (persona: string | TestPersona, opts?: TestSignedInOptions) => Promise<TestSignedInClient>
+  /** A client with no authentication — one visitor: each is another, unless it is given a `visitKey`. */
+  guest: (opts?: Pick<TestApiAsOptions, 'app' | 'visitKey'>) => TestApiClient
   /** The KEY of a probe organization (`probe` when absent), as the test api derives it. */
   organizationKeyOf: (organization?: string) => string
+  /**
+   * The backend declaration registered under `alias` for `app` — among the trees given for every app and for that app
+   * (every tree given when `app` is absent); null when none is. What a kit part finds a seed's protocol by.
+   */
+  declaration: (alias: string, app?: string) => EntrypointProtocolDeclaration | null
 }

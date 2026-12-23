@@ -16,18 +16,45 @@ of the `TEST_ENV_TABLE` (`@owlmeans/viable-common`). This package is what those 
   own protocol declarations, through the same client-entrypoint composition its web uses; a client
   names its probe organization and that organization's key (`organizationKey`). `kit.api.use(trees, app)`
   records the trees' declarations as that app's: a client given no `{ app }` calls a protocol recorded for
-  exactly one other app on that app's api.
+  exactly one other app on that app's api. `await kit.api.signedIn(persona)` signs the persona in through the
+  app's own sign-in over HTTP against the test stack's sign-in service (its `VIABLE_TEST_IDENTITIES`): its calls
+  carry the app's own token; `TestKitUnavailable` where the run has no test sign-in service.
 - **`probe`** — the `Authorization: Probe …` header built from the ticket at `VIABLE_TEST_PROBE_TICKET`,
   and a probe organization's key as the test api derives it (`probeHelper.organizationKeyOf`).
 - **`data`** — `kit.reset()` empties the scratch schema (`VIABLE_TEST_DB_SCHEMA`, always `test_*`;
   the migrations ledger and the auth session and cache tables stay) and runs the seed hooks.
 - **`jobs`** — `kit.jobs.use(queues)` then `kit.jobs.run(job, { body })`: a named job of the project's
   registry enqueued under the stack's `VALKEY_PREFIX` and awaited until the stack's worker ends it.
+  `await kit.jobs.settled({ queues?, quietMs?, timeoutMs? })` waits until nothing is waiting, active or
+  delayed for `quietMs` (300 ms by default) and answers `{ completed, failed }` — the wait after a call
+  whose work continues in the worker.
 - **`personas`** — derived from the app map, areas, tenancy and audiences: the owner, one per
   signed-in area (or audience), `other-org-member` when an area is tenanted, the guest.
+  `personaHelper.read(dir?, env?)` reads the tree's `tests/kit/personas.json` (and `IAM_TENANCY`) — the
+  source a test stack seats its sign-in service's personas from, so a persona holds the grants the file
+  declares; a platform permission (`viable--*`) is never read.
+- **`iam`** — `kit.iam.through(owner)` over the app's own `api.iam.*` routes, as a really signed-in
+  owner (`kit.api.signedIn`): `members()`, `memberOf(persona)`, `grant(persona, permission, resources?)`,
+  `revoke(…)`, `add(persona, { owner? })`, `organization(title)`. A grant on one record, a member without
+  a global grant or a second organization is set up here before the grantee signs in; the stack's
+  per-test reset takes it away. `TestKitUnavailable` where the run has no test sign-in service or the
+  app is not tenanted (`organization`).
+- **`planning`** — `kit.planning.through(client, api.planning)` over the stock `@owlmeans/planning`
+  tree: `container(title, { type?, fields? })`, `stages(container, labels, { type })` (a valid flow at
+  the container's layer), `card(container, { type, title, status?, fields? })`, `move(card, status)`
+  (a miss names the statuses there are), `cards(container)`.
+- **`upload`** — `kit.upload.through(client, uploads).send(paths | inputs, { open? })` over the stock
+  `@owlmeans/upload` tree: opens a session, sends the files, seals it and answers
+  `{ session, files, refs }` (`refs` — the accepted files).
 - **`browser`** — fixed pages (viewport, locale, time zone, reduced motion), persona sign-in through
-  the test IAM (cookie, `login_hint` or the persona picker; from the signed-out gate last met), the signed-in gate, the one record
-  dialog, and on failure a screenshot, console and network log recorded in `artifacts.json`.
+  the test IAM (cookie, `login_hint` or the persona picker; from the signed-out gate last met — a sign-in that lands
+  elsewhere throws `TestKitReturnLost` with where it was expected and where it landed), the signed-in gate, the one record
+  dialog, and on failure a screenshot, console and network log recorded in `artifacts.json`. The kit decides the
+  cookie consent of every page it leads (`session.goto`, `signIn` — at its start and where it lands —, `signedOutGate`):
+  it waits until the app's consent store settles and accepts a dialog that shows; a page that marks a settled decision
+  (`<html data-consent="decided">`) returns at once. A test that decides the consent itself opts out with
+  `kit.browser.open({ consent: 'ignore' })` (or `kit.browser.test(…, { consent: 'ignore' })`) for the session, or
+  `session.goto(path, { consent: 'ignore' })` for one page.
 - **`bot`** — a bot surface on the mock transport, and the `server-bot` mock for unit tests.
 
 ## Installation

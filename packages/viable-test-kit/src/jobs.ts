@@ -1,8 +1,12 @@
 import type { JobEnvelope, QueueDeclaration } from '@owlmeans/queue'
 import type { Config, Context } from '@owlmeans/redis-queue'
 import { TestJobTimeout, TestKitMisconfigured } from './errors.js'
-import { TEST_JOB_TIMEOUT_MS, TEST_JOBS_SERVICE, TEST_VALKEY_PREFIX_ENV, TEST_VALKEY_URL_ENV } from './jobs/consts.js'
-import type { TestJobRequest, TestJobResult, TestJobRunOptions, TestJobsKit, TestJobsOptions } from './jobs/types.js'
+import {
+  TEST_JOB_TIMEOUT_MS, TEST_JOBS_POLL_MS, TEST_JOBS_QUIET_MS, TEST_JOBS_SERVICE, TEST_VALKEY_PREFIX_ENV, TEST_VALKEY_URL_ENV,
+} from './jobs/consts.js'
+import type {
+  TestJobRequest, TestJobResult, TestJobRunOptions, TestJobsKit, TestJobsOptions, TestJobsSettled,
+} from './jobs/types.js'
 import type { BrokerAddress, ProducerContext, RedisClients } from './jobs/types.local.js'
 
 /**
@@ -187,6 +191,74 @@ export const createTestJobsKit = (opts: TestJobsOptions = {}): TestJobsKit => {
     }
   }
 
+  /** The queues `settled` watches: the named ones, else every queue the part was given. */
+  const watchedOf = (named?: readonly string[]): string[] => {
+    if (queues.size === 0) {
+      throw new TestKitMisconfigured('no job queues — give the project\'s registry: kit.jobs.use(queues) (its backend package\'s `queues`)')
+    }
+    if (named == null) return [...queues.keys()]
+    const unknown = named.filter(name => !queues.has(name))
+    if (unknown.length > 0) {
+      throw new TestKitMisconfigured(`no queue ${unknown.map(name => `"${name}"`).join(', ')} in the registry (${[...queues.keys()].join(', ')})`)
+    }
+
+    return [...new Set(named)]
+  }
+
+  const settled: TestJobsKit['settled'] = async (settleOpts = {}) => {
+    const names = watchedOf(settleOpts.queues)
+    const quietMs = Math.max(0, settleOpts.quietMs ?? TEST_JOBS_QUIET_MS)
+    const timeoutMs = settleOpts.timeoutMs ?? opts.timeoutMs ?? TEST_JOB_TIMEOUT_MS
+    const deadline = Date.now() + timeoutMs
+    let busy = 0
+    const timedOut = (): TestJobTimeout => new TestJobTimeout(`the queues ${names.join(', ')} did not settle within ${timeoutMs} ms`
+      + ` (${busy} job${busy === 1 ? '' : 's'} still waiting, active or delayed) — is the stack's worker running?`)
+
+    let timer: NodeJS.Timeout | undefined
+    let stopped = false
+    const late = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => { stopped = true; reject(timedOut()) }, timeoutMs)
+    })
+    const work = async (): Promise<TestJobsSettled> => {
+      const { JobState } = await import('@owlmeans/queue')
+      let quietSince: number | null = null
+      for (;;) {
+        // Never connect again once the wait has ended: its close released the connection.
+        if (stopped) throw timedOut()
+        const context = await (producer ??= connect())
+        // One queue after another: the redis service opens its client on a queue's first use, and two first uses
+        // at once collide ("Cannot replace existing redis client").
+        const counts: Array<Record<string, number>> = []
+        for (const name of names) counts.push(await context.jobs(name).counts())
+        busy = counts.reduce((sum, each) => sum + each[JobState.Waiting] + each[JobState.Active] + each[JobState.Delayed], 0)
+        const now = Date.now()
+        if (busy > 0) {
+          quietSince = null
+        } else {
+          quietSince ??= now
+          if (now - quietSince >= quietMs) {
+            return {
+              completed: counts.reduce((sum, each) => sum + each[JobState.Completed], 0),
+              failed: counts.reduce((sum, each) => sum + each[JobState.Failed], 0),
+            }
+          }
+        }
+        if (stopped || now >= deadline) throw timedOut()
+        await new Promise(resolve => setTimeout(resolve, Math.min(TEST_JOBS_POLL_MS, Math.max(1, deadline - now))))
+      }
+    }
+    try {
+      return await Promise.race([work(), late])
+    } catch (error) {
+      // A broker that never answered: the next call connects afresh.
+      if (error instanceof TestJobTimeout) await close()
+      throw error
+    } finally {
+      stopped = true
+      clearTimeout(timer)
+    }
+  }
+
   const close: TestJobsKit['close'] = async () => {
     const open = producer
     producer = null
@@ -194,5 +266,5 @@ export const createTestJobsKit = (opts: TestJobsOptions = {}): TestJobsKit => {
     await (await open.catch(() => null))?.close()
   }
 
-  return { use, run, declared, close }
+  return { use, run, settled, declared, close }
 }

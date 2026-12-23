@@ -14,6 +14,7 @@ import { startFakeModel } from '../model.js'
 import { createRelayModel } from '../model/relay.js'
 import { connectFakeModel } from '../model/remote.js'
 import { makeFileScopedModel } from './file-scope.js'
+import { matchHelper } from './match.js'
 import type { PreloadHelper } from './types.js'
 
 const log = logger('viable-test-kit:preload')
@@ -56,6 +57,7 @@ export const createPreloadHelper = (): PreloadHelper => {
   }
 
   const install: PreloadHelper['install'] = async level => {
+    matchHelper.install()
     const read = testEnvHelper.read(level)
     const settled = await model(read.modelUrl, read.modelKey)
     const env = testEnvHelper.read(level)
