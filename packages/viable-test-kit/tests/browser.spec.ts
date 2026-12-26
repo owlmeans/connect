@@ -192,8 +192,29 @@ const webRoute = (req: IncomingMessage, res: ServerResponse): void => {
 
     return
   }
+  if (url.pathname === '/refusing') {
+    send(res, page('<h1>Refusing</h1><script>fetch(\'/refused-note\').then(() => fetch(\'/refused-plainly\')).then(() => { document.title = \'asked\' })</script>'))
+
+    return
+  }
+  if (url.pathname === '/refused-note' || url.pathname === '/refused-plainly') {
+    res.writeHead(409, { 'content-type': 'text/plain' })
+    res.end(url.pathname === '/refused-note'
+      ? 'resource:RecordConflict|||record-conflict:The note is archived|||Error: record-conflict\n    at note.ts:3|||incident-1'
+      : `Too   many\nnotes ${'n'.repeat(400)}`)
+
+    return
+  }
   if (url.pathname === '/child') {
     send(res, page('<h1>Child</h1><script>setTimeout(() => { console.error(\'child failed\'); fetch(\'/child-data?token=secret\') }, 200)</script>'))
+
+    return
+  }
+  if (url.pathname === '/' && url.searchParams.has('guest')) {
+    // The guest area's home: it shows itself signed out, its header's control starts the sign-in, and the app returns home.
+    send(res, page(signed
+      ? '<header><button data-header-action>Log out</button></header><h1>Home</h1>'
+      : '<header><a data-header-action href="/dispatcher">Sign in</a></header><h1>Home</h1>'), { 'set-cookie': 'from=/?guest; Path=/' })
 
     return
   }
@@ -299,6 +320,27 @@ describe('viable-test-kit — browser', () => {
       await kit.browser.signedOutGate(session, '/frontoffice')
       await kit.signIn(session, 'owner', { path: '/admin' })
       expect(await session.page.locator('#area').textContent()).toBe('/admin area')
+    })
+  }, 60_000)
+
+  test('signs in from the open page\'s header: in that page\'s app, landing where the app returns — never at the persona\'s own area', async () => {
+    await withSession(async session => {
+      await session.goto('/?guest')
+      await kit.signIn(session, 'owner', { from: 'header' })
+      expect(new URL(session.page.url()).pathname).toBe('/')
+      expect(await session.page.locator('button[data-header-action]').textContent()).toBe('Log out')
+      expect(await session.page.locator('#area').count()).toBe(0)
+    })
+    // A page with no such control, and a `path` beside it, are the test's mistake — said at once.
+    await withSession(async session => {
+      await session.goto('/data.json')
+      const failure = await kit.signIn(session, 'owner', { from: 'header', timeoutMs: 1_000 }).then(() => null, (error: unknown) => error)
+      expect(failure).toBeInstanceOf(TestKitMisconfigured)
+      expect((failure as Error).message).toContain('shows no header "Sign in"')
+      await expect(kit.signIn(session, 'owner', { from: 'header', path: '/admin' })).rejects.toBeInstanceOf(TestKitMisconfigured)
+    })
+    await withSession(async session => {
+      await expect(kit.signIn(session, 'owner', { from: 'header', timeoutMs: 1_000 })).rejects.toBeInstanceOf(TestKitMisconfigured)
     })
   }, 60_000)
 
@@ -532,6 +574,20 @@ describe('viable-test-kit — capture', () => {
       const child = session.network().find(entry => entry.url.endsWith('/child-data'))
       expect(child).toMatchObject({ method: 'GET', url: `${webOrigin}/child-data`, status: 200, resource: 'fetch' })
       expect(session.network().every(entry => !entry.url.includes('?') && !entry.url.includes('#'))).toBe(true)
+    })
+  }, 60_000)
+
+  test('a refused call keeps why: the error\'s own message without its stack, or the head of what it answered', async () => {
+    await withSession(async session => {
+      await session.goto('/refusing')
+      await session.page.waitForFunction(() => document.title === 'asked')
+      const answerOf = (path: string): string | undefined => session.network().find(entry => entry.url.endsWith(path))?.answer
+      for (let waited = 0; waited < 5_000 && answerOf('/refused-plainly') == null; waited += 50) await Bun.sleep(50)
+
+      expect(answerOf('/refused-note')).toBe('record-conflict:The note is archived')
+      expect(answerOf('/refused-plainly')).toStartWith('Too many notes nnn')
+      expect(answerOf('/refused-plainly')).toHaveLength(301)
+      expect(answerOf('/refusing')).toBeUndefined()
     })
   }, 60_000)
 })

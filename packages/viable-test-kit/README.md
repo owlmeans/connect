@@ -18,7 +18,9 @@ of the `TEST_ENV_TABLE` (`@owlmeans/viable-common`). This package is what those 
   records the trees' declarations as that app's: a client given no `{ app }` calls a protocol recorded for
   exactly one other app on that app's api. `await kit.api.signedIn(persona)` signs the persona in through the
   app's own sign-in over HTTP against the test stack's sign-in service (its `VIABLE_TEST_IDENTITIES`): its calls
-  carry the app's own token; `TestKitUnavailable` where the run has no test sign-in service.
+  carry the app's own token; `TestKitUnavailable` where the run has no test sign-in service. A session acts in
+  the organization it signed in to; `await client.actIn(entitySlug)` moves it into another organization of the
+  person (one the test just created) through the app's own switch and answers the client that names it.
 - **`probe`** — the `Authorization: Probe …` header built from the ticket at `VIABLE_TEST_PROBE_TICKET`,
   and a probe organization's key as the test api derives it (`probeHelper.organizationKeyOf`).
 - **`data`** — `kit.reset()` empties the scratch schema (`VIABLE_TEST_DB_SCHEMA`, always `test_*`;
@@ -45,7 +47,13 @@ of the `TEST_ENV_TABLE` (`@owlmeans/viable-common`). This package is what those 
   (a miss names the statuses there are), `cards(container)`.
 - **`upload`** — `kit.upload.through(client, uploads).send(paths | inputs, { open? })` over the stock
   `@owlmeans/upload` tree: opens a session, sends the files, seals it and answers
-  `{ session, files, refs }` (`refs` — the accepted files).
+  `{ session, files, refs }` (`refs` — the accepted files). Like a call, it goes to the app that alone
+  serves the tree; a refused step names itself, the persona and its app.
+- **`documents`** — real document files with a known text, no fixture on disk: `sample('md' | 'txt' | 'html' | 'docx' |
+  'doc' | 'pdf')`, `make({ format, text, title?, name? })` (all but `doc`), each with `bytes`, `text`, `upload` (for
+  `kit.upload…send`) and `payload` (for `setInputFiles`); `serve(document)` answers a loopback address of it.
+- **`media`** — real sound, video and picture files: `sample('mp3' | 'wav' | 'mp4' | 'webm' | 'png' | 'jpg')`, each with
+  `bytes`, what it holds (`seconds`, `width`, `height`, `sound`, `title`), `upload` and `payload`.
 - **`browser`** — fixed pages (viewport, locale, time zone, reduced motion), persona sign-in through
   the test IAM (cookie, `login_hint` or the persona picker; from the signed-out gate last met — a sign-in that lands
   elsewhere throws `TestKitReturnLost` with where it was expected and where it landed), the signed-in gate, the one record

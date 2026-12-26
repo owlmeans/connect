@@ -29,3 +29,12 @@ export const TEST_IAM_MARKER_REFUSAL = 'is the marker the platform gives the app
   + 'another persona — the area\'s own (`user`), or `other-org-member`: the owner of the other organization, who is not '
   + 'an administrator'
 
+/**
+ * The loopback address of the test stack's sign-in service a persona's access is changed at where nobody inside the
+ * application may change it: a persona of an area without organizations, whose rights the platform's owner console gives.
+ * Set by the stack on its jobs, beside the reset.
+ */
+export const TEST_IAM_ACCESS_ENV = 'VIABLE_TEST_IAM_ACCESS'
+
+/** The persona owning the personas' organization: of no area, so it is read by the product, never as an untenanted area's. */
+export const TEST_IAM_OWNER_PERSONA = 'owner'

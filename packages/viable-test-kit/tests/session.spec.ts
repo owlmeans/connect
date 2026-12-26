@@ -39,9 +39,12 @@ let iamOrigin = ''
 let apiUrl = ''
 let level: ReturnType<typeof logConfig>['level']
 
-const tokenOf = (persona: string, round: number): string => `OIDC-WRAPPED-TOKEN ${makeEnvelopeModel<object>('oidc-wrapped-token')
-  .send({ userId: `sub-${persona}`, profileId: `sub-${persona}`, entitySlug: persona === 'stranger' ? 'test-other-org' : 'test-org', round }, null)
+const tokenOf = (persona: string, round: number, slug?: string): string => `OIDC-WRAPPED-TOKEN ${makeEnvelopeModel<object>('oidc-wrapped-token')
+  .send({ userId: `sub-${persona}`, profileId: `sub-${persona}`, entitySlug: slug ?? (persona === 'stranger' ? 'test-other-org' : 'test-org'), round }, null)
   .tokenize()}`
+
+/** The organizations a person belongs to beside the one they signed in to — what the app's switch accepts. */
+const OWNED = new Map<string, string[]>([['user', ['north-workshop']]])
 
 const cookiesOf = (req: IncomingMessage): Map<string, string> => new Map((req.headers.cookie ?? '').split(';')
   .map(part => part.trim().split('=') as [string, string]).filter(([name]) => name !== ''))
@@ -139,6 +142,15 @@ beforeAll(async () => {
         return
       }
       const auth = req.headers.authorization ?? null
+      if (path === '/api/authenticate/oidc/organization') {
+        // The app's own switch: the session's person must belong to the organization named; the token is re-signed.
+        const who = auth == null ? null : String((makeEnvelopeModel<object>(auth.split(' ')[1]!, EnvelopeKind.Token).message() as { userId: string }).userId).slice(4)
+        const slug = String((await bodyOf(req)).entitySlug)
+        if (who == null) { json(res, 401, { type: 'AuthenFailed', message: 'auth:authen:failed' }); return }
+        if (slug !== 'test-org' && !(OWNED.get(who) ?? []).includes(slug)) { json(res, 403, { type: 'AuthForbidden', message: 'auth:organization' }); return }
+        json(res, 200, { token: tokenOf(who, 3, slug) })
+        return
+      }
       if (path === '/api/spec/whoami') { json(res, 200, { auth } satisfies Echo); return }
       if (path === '/api/spec/refresh') {
         const who = auth == null ? 'nobody' : String((makeEnvelopeModel<object>(auth.split(' ')[1]!, EnvelopeKind.Token).message() as { userId: string }).userId).slice(4)
@@ -217,6 +229,44 @@ describe('viable-test-kit — kit.api.signedIn', () => {
     expect(stranger).toMatchObject({ profileId: 'sub-stranger', organization: 'test-other-org', organizationKey: probeHelper.organizationKeyOf('probe-other') })
     // The sign-in service's cookies never reach the app's api.
     expect(seen.cookieToApi).toBe(false)
+  })
+
+  /**
+   * SPEC-F5RZU F1.C3: "creates an organization, signs in to act in it, creates a project there" had no test a kit
+   * client could write — a session acted only where it signed in. The switch is the app's own endpoint, the one the
+   * header's organization switch calls in a browser.
+   */
+  test('moves the session into another organization of the person through the app\'s own switch', async () => {
+    const kit = kitOf({ identities: identitiesFile([identityOf('user'), identityOf('owner')]) })
+    const user = await kit.api.signedIn('user')
+    expect(user.organization).toBe('test-org')
+
+    const moved = await user.actIn('north-workshop')
+    expect(moved).toMatchObject({ persona: 'user', app: 'main', profileId: 'sub-user', organization: 'north-workshop', organizationKey: null })
+    // One session: the token every client of this sign-in presents names the organization it acts in now.
+    for (const client of [moved, user]) {
+      const sent = (await client.call(tree.whoami)).auth!
+      expect((makeEnvelopeModel<object>(sent.split(' ')[1]!, EnvelopeKind.Token).message() as { entitySlug: string }).entitySlug).toBe('north-workshop')
+    }
+
+    // Back where it signed in, the organization has the key the stack's sign-in service holds it under again.
+    const back = await moved.actIn('test-org')
+    expect(back).toMatchObject({ organization: 'test-org', organizationKey: probeHelper.organizationKeyOf('probe') })
+  })
+
+  test('a switch the app refuses names the organization and the app\'s code, never the token', async () => {
+    const kit = kitOf({ identities: identitiesFile([identityOf('owner')]) })
+    const owner = await kit.api.signedIn('owner')
+    const held = (await owner.call(tree.whoami)).auth!
+
+    const refused = await owner.actIn('north-workshop').then(() => null, (error: Error) => error)
+    expect(refused).toBeInstanceOf(TestKitMisconfigured)
+    expect(refused?.message).toContain('moving persona "owner" on app main into organization "north-workshop": the app answered 403 (auth:organization)')
+    expect(refused?.message).toContain('belongs to no organization of that slug')
+    expect(refused?.message).not.toContain(held.split(' ')[1]!)
+    // A refused switch leaves the session where it was.
+    expect((await owner.call(tree.whoami)).auth).toBe(held)
+    expect(owner.organization).toBe('test-org')
   })
 
   test('takes the persona by its cookie alone, and adopts the app\'s token updates', async () => {

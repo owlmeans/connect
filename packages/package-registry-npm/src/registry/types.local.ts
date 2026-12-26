@@ -1,5 +1,5 @@
 import type {
-  PackageAdvisory, PackageCoordinate, PackageDocument, PackageFacts, PackageHttp, PackageSearchOptions, PackageSearchResult, PackageTarball,
+  PackageAdvisory, PackageCoordinate, PackageDocument, PackageFacts, PackageHttp, PackageRelations, PackageSearchOptions, PackageSearchResult, PackageTarball,
   PackageVersions,
 } from '@owlmeans/package-inspector'
 import type { RepositoryLocator } from '../repository/types.js'
@@ -36,7 +36,7 @@ export interface NpmDocuments {
   packument: (name: string, maxBytes: number) => Promise<PackageDocument<NpmPackument> | null>
   /** The abbreviated packument within `maxBytes`; `null` for a 404. */
   abbreviated: (name: string, maxBytes: number) => Promise<PackageDocument<NpmAbbreviated> | null>
-  /** One version's document — from a kept packument, else its own; `null` when there is no such version. */
+  /** One version's document, named by its version or by a tag — from a kept packument, else its own; `null` when there is no such version. */
   version: (name: string, version: string) => Promise<NpmVersion | null>
 }
 
@@ -53,6 +53,7 @@ export interface NpmReleasesOptions {
 export interface NpmReleases {
   versions: (name: string) => Promise<PackageVersions | null>
   tarball: (name: string, version: string) => Promise<PackageTarball | null>
+  relations: (name: string, version?: string) => Promise<PackageRelations | null>
 }
 
 export interface NpmAdvisoriesOptions {

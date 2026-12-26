@@ -56,9 +56,9 @@ export interface TestJobsSettleOptions {
 }
 
 /**
- * What the watched queues hold once they settled: the broker's own counts under the stack's prefix, summed over the
- * queues — every job the run's stack kept since it came up, not this test's alone (a queue that removes its finished
- * jobs keeps none). Take one answer before the action and one after to count the action's jobs.
+ * What the watched queues hold once they settled, summed over them: the jobs enqueued since the test began
+ * (`kit.reset()`, or `fresh`), a schedule's own runs left out; without either, every job the run's stack kept since it
+ * came up. A queue that removes its finished jobs keeps none. One answer before an action and one after count that action's jobs.
  */
 export interface TestJobsSettled {
   completed: number
@@ -80,12 +80,15 @@ export interface TestJobsKit {
   run: <T = unknown>(job: string | { alias: string }, request?: TestJobRequest, opts?: TestJobRunOptions) => Promise<TestJobResult<T>>
   /**
    * Wait until the project's queues are quiet: polls the broker's counts (the producer connection `run` opens, under the
-   * stack's prefix) until no job of the watched queues is waiting, active or delayed for `quietMs`, then answers their
+   * stack's prefix) until no job of the watched queues is waiting, active or delayed for `quietMs` — a schedule's next
+   * run, which always waits, is not one — then answers their
    * completed and failed counts — what a test awaits after an action that enqueues work it does not name (a producer's
    * job, a schedule's run) before it reads the result. Throws `TestKitMisconfigured` without a broker, a prefix or a
    * queue (naming the declared ones), and `TestJobTimeout` when the queues did not settle in time.
    */
   settled: (opts?: TestJobsSettleOptions) => Promise<TestJobsSettled>
+  /** A test begins here: from now on `settled` counts only the jobs enqueued after this. `kit.reset()` calls it. */
+  fresh: () => void
   /** The job names the given queues declare, by queue. */
   declared: () => Record<string, string[]>
   /** Release the broker connections; idempotent. A later `run` connects again. */

@@ -51,6 +51,18 @@ export type * from './planning/types.js'
 export * from './upload.js'
 export type * from './upload/types.js'
 
+export * from './upload-folder.js'
+export * from './upload-folder/consts.js'
+export type * from './upload-folder/types.js'
+
+export * from './documents.js'
+export * from './documents/consts.js'
+export type * from './documents/types.js'
+
+export * from './media.js'
+export * from './media/consts.js'
+export type * from './media/types.js'
+
 export * from './criteria.js'
 export type * from './criteria/types.js'
 

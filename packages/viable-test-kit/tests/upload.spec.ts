@@ -36,6 +36,8 @@ const delivered = join(dir, 'delivered')
 const local = join(dir, 'local')
 let server: { listen: (options: { port: number, host: string }) => Promise<unknown>, close: () => Promise<unknown>, server: Server }
 let kit: TestKit
+let apiUrl = ''
+let ticket = ''
 let level: ReturnType<typeof logConfig>['level']
 
 beforeAll(async () => {
@@ -64,15 +66,15 @@ beforeAll(async () => {
   await context.init()
   server = (context as ServerContext<ServerConfig> & { getApiServer: () => { server: typeof server } }).getApiServer().server
   await server.listen({ port: 0, host: '127.0.0.1' })
-  const port = (server.server.address() as AddressInfo).port
+  apiUrl = `http://127.0.0.1:${(server.server.address() as AddressInfo).port}`
 
-  const ticket = join(dir, 'viable-probe.json')
+  ticket = join(dir, 'viable-probe.json')
   writeFileSync(ticket, JSON.stringify({ secret: 'u'.repeat(40), expiresAt: Date.now() + 3_600_000 }))
   kit = makeTestKit({
     level: TestLevel.Integration,
     env: {
       level: TestLevel.Integration,
-      apps: [{ name: 'main', webUrl: 'http://127.0.0.1:1', apiUrl: `http://127.0.0.1:${port}` }],
+      apps: [{ name: 'main', webUrl: 'http://127.0.0.1:1', apiUrl }],
       probeTicket: ticket, chromiumArgs: [], missing: [],
     },
     model: createRelayModel('', 'not used'),
@@ -116,12 +118,38 @@ describe('viable-test-kit — upload', () => {
     expect(sent.refs).toEqual([{ session: sent.session.id, file: sent.files[0]!.id }])
   })
 
+  test('a document of the kit in each format is a file the stock handlers accept as what it says it is', async () => {
+    const documents = (['md', 'txt', 'html', 'docx', 'doc', 'pdf'] as const).map(format => kit.documents.sample(format))
+    const sent = await kit.upload.through(kit.api.as('owner'), uploads).send(documents.map(document => document.upload))
+
+    expect(sent.files.map(file => [file.path, file.status, file.reason])).toEqual(documents.map(document => [document.name, UploadedFileStatus.Accepted, undefined]))
+    expect(sent.refs).toHaveLength(documents.length)
+  })
+
   test('a tree the kit was not given is refused naming the entrypoint', async () => {
     await expect(kit.upload.through(kit.api.as('owner'), unbound).send([join(local, 'tool.bin')]))
       .rejects.toBeInstanceOf(TestKitMisconfigured)
   })
 
+  test('a tree one other app serves is sent to that app, as a call of it is', async () => {
+    const two = makeTestKit({
+      level: TestLevel.Integration,
+      env: {
+        level: TestLevel.Integration,
+        // The persona's own app listens nowhere: only the app that serves the tree can answer.
+        apps: [{ name: 'main', webUrl: 'http://127.0.0.1:1', apiUrl: 'http://127.0.0.1:1' }, { name: 'papers', webUrl: 'http://127.0.0.1:1', apiUrl }],
+        probeTicket: ticket, chromiumArgs: [], missing: [],
+      },
+      model: createRelayModel('', 'not used'),
+    })
+    two.api.use(uploads, 'papers')
+    const sent = await two.upload.through(two.api.as('owner'), uploads).send([join(local, 'brief', 'readme.md')])
+
+    expect(sent.refs).toHaveLength(1)
+  })
+
   test('a session the app refuses to open fails the send', async () => {
-    await expect(kit.upload.through(kit.api.guest(), uploads).send([join(local, 'brief', 'readme.md')])).rejects.toThrow()
+    await expect(kit.upload.through(kit.api.guest(), uploads).send([join(local, 'brief', 'readme.md')]))
+      .rejects.toThrow('opening an upload session (api:uploads:open, as a guest signed in to app main)')
   })
 })

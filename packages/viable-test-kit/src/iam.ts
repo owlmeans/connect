@@ -4,9 +4,11 @@ import type { TestIdentity } from '@owlmeans/viable-common'
 import { testIdentitiesHelper } from './browser/identities.js'
 import { testEnvHelper } from './env.js'
 import { TestKitMisconfigured, TestKitUnavailable } from './errors.js'
-import { TEST_IAM_AREA_MARKERS, TEST_IAM_MARKER_REFUSAL, TEST_IAM_SEED_ALIASES } from './iam/consts.js'
+import {
+  TEST_IAM_ACCESS_ENV, TEST_IAM_AREA_MARKERS, TEST_IAM_MARKER_REFUSAL, TEST_IAM_OWNER_PERSONA, TEST_IAM_SEED_ALIASES,
+} from './iam/consts.js'
 import type {
-  TestIamGrant, TestIamKit, TestIamKitOptions, TestIamMember, TestIamMemberList, TestIamOrganization,
+  TestIamAccessAnswer, TestIamAccessChange, TestIamGrant, TestIamKit, TestIamKitOptions, TestIamMember, TestIamMemberList, TestIamOrganization,
   TestIamOrganizationList, TestIamProtocols, TestIamSurface,
 } from './iam/types.js'
 import { PLATFORM_PERMISSION_PREFIX } from './personas/consts.js'
@@ -14,8 +16,9 @@ import type { TestPersona } from './personas/types.js'
 
 /**
  * The IAM part: the organization a signed-in owner acts in, changed through the seed's own `api.iam.*` handlers as that
- * owner — no endpoint of the kit's, no reach past the app: the app asks the test stack's sign-in service with the
- * owner's own token, and the service decides.
+ * owner — the app asks the test stack's sign-in service with the owner's own token, and the service decides. A right of
+ * a persona whose area has no organizations is the platform's owner console's to give: the stack's sign-in service is
+ * asked for that one itself, on the loopback, and the app has no part in it.
  */
 export const createTestIamKit = (opts: TestIamKitOptions): TestIamKit => {
   const through: TestIamKit['through'] = (owner, iam = {}): TestIamSurface => {
@@ -101,11 +104,50 @@ export const createTestIamKit = (opts: TestIamKitOptions): TestIamKit => {
       return found
     }
 
-    const changeOf = async (persona: string | TestPersona, permission: string, resources?: readonly string[]) => {
+    const admitted = (permission: string): void => {
       if (permission.startsWith(PLATFORM_PERMISSION_PREFIX)) {
         throw new TestKitMisconfigured(`"${permission}" is the platform's own permission: no test grants or revokes it`)
       }
       if (TEST_IAM_AREA_MARKERS.includes(permission)) throw new TestKitMisconfigured(`"${permission}" ${TEST_IAM_MARKER_REFUSAL}`)
+    }
+
+    /**
+     * A persona whose rights the platform's owner console gives: nobody of the product works in organizations, or the
+     * people of its area do not where others do. A source naming no tenancy says nothing about its areas.
+     */
+    const isConsoleGiven = async (persona: string | TestPersona): Promise<boolean> => {
+      if ((await mine()).tenanted !== true) return true
+      const personas = opts.personas()
+      const known = typeof persona === 'string' ? personas.find(each => each.key === persona) : persona
+
+      return known?.tenanted === false && known.key !== TEST_IAM_OWNER_PERSONA && personas.some(each => each.tenanted)
+    }
+
+    /** The change asked of the stack's sign-in service, as the owner console makes it — for the product's owner only. */
+    const consoleChange = async (change: Omit<TestIamAccessChange, 'email'>, persona: string | TestPersona): Promise<TestIamAccessAnswer> => {
+      const email = emailOf(persona)
+      if ((await mine()).items.find(item => item.acting)?.owner !== true) {
+        throw new TestKitMisconfigured(`persona "${owner.persona}" does not own the product: only its owner gives and takes rights`
+          + ' — kit.iam.through(await kit.api.signedIn(\'owner\'))')
+      }
+      const url = opts.access?.() ?? process.env[TEST_IAM_ACCESS_ENV]
+      if (url == null || url === '') {
+        throw new TestKitUnavailable(`the rights of persona "${keyOf(persona)}" are given in the platform's owner console, and this run's`
+          + ` sign-in service takes no such change (${TEST_IAM_ACCESS_ENV} is not set)`)
+      }
+      const answer = await fetch(url, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...change, email } satisfies TestIamAccessChange),
+      })
+      const said = await answer.json().catch(() => null) as (TestIamAccessAnswer & { error?: string }) | null
+      if (!answer.ok || said?.access !== true) {
+        throw new TestKitMisconfigured(`the test sign-in service did not ${change.action} "${change.permission}" for persona "${keyOf(persona)}"`
+          + ` (HTTP ${answer.status}${said?.error != null ? `: ${said.error}` : ''})`)
+      }
+
+      return said
+    }
+
+    const changeOf = async (persona: string | TestPersona, permission: string, resources?: readonly string[]) => {
       const member = await required(persona)
 
       return {
@@ -114,10 +156,26 @@ export const createTestIamKit = (opts: TestIamKitOptions): TestIamKit => {
       }
     }
 
-    const grant: TestIamSurface['grant'] = async (persona, permission, resources) =>
-      await owner.call(protocolOf('grant'), await changeOf(persona, permission, resources)) as TestIamGrant
+    const grant: TestIamSurface['grant'] = async (persona, permission, resources) => {
+      identities()
+      admitted(permission)
+      if (await isConsoleGiven(persona)) {
+        const { grant: given } = await consoleChange({ action: 'grant', permission, ...(resources != null ? { resources: [...resources] } : {}) }, persona)
+
+        return given!
+      }
+
+      return await owner.call(protocolOf('grant'), await changeOf(persona, permission, resources)) as TestIamGrant
+    }
 
     const revoke: TestIamSurface['revoke'] = async (persona, permission, resources) => {
+      identities()
+      admitted(permission)
+      if (await isConsoleGiven(persona)) {
+        await consoleChange({ action: 'revoke', permission, ...(resources != null ? { resources: [...resources] } : {}) }, persona)
+
+        return
+      }
       await owner.call(protocolOf('revoke'), await changeOf(persona, permission, resources))
     }
 

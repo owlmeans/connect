@@ -16,7 +16,7 @@ user-invocable: false
 
 | Symbol | Kind | Purpose |
 |---|---|---|
-| `createNpmRegistry(opts?)` | factory | `NpmRegistry` (a `PackageRegistry`, `id` `'npm'`, every optional member implemented): `manifest`, `downloads`, `neighbours`, `repositoryManifest`, `search`, `versions`, `advisories`, `tarball`, `trustedInstallScripts` |
+| `createNpmRegistry(opts?)` | factory | `NpmRegistry` (a `PackageRegistry`, `id` `'npm'`, every optional member implemented): `manifest`, `downloads`, `neighbours`, `repositoryManifest`, `search`, `versions`, `advisories`, `tarball`, `relations`, `trustedInstallScripts` |
 | `appendNpmRegistry(ctx, opts?)` | fn | `appendPackageInspector(ctx, { registry: createNpmRegistry(opts), thresholds, concurrency, now, policy?, advisories?, insights?, minReleaseAgeDays?, licenses? })` — reach it with `ensurePackageInspectorService(ctx).get(NPM_REGISTRY)` |
 | `createRepositoryLocator(hosts?)` / `repositoryLocator` | helper | `locate(url, directory?)` → `{ host, path, directory? } \| null`, `webOf(location)`, `rawUrlOf(location, file)`, `docsPages(repository)` → raw `docs/README.md`, `docs/index.md`, `examples/README.md` at the package directory then the root (a web-research `repositoryDocs.pages`) |
 | `NpmRegistryOptions` | interface | `fetch?`, `registryUrl?`, `downloadsUrl?`, `repositoryHosts?` (`{ githubRaw?, gitlab? }`), `timeoutMs?` (10 s), `userAgent?`, `retries?` (3), `maxNeighbours?` (5), `maxVariants?` (1024), `maxScopedLookups?` (8), `maxDocumentBytes?` (4 MiB), `maxReadmeChars?` (64 000), `cacheTtlMs?` (10 min, `0` off), `maxVersionsBytes?` (48 MiB), `maxTarballBytes?` (16 MiB), `searchSize?` (20), `trustedInstallScripts?` (`BUN_DEFAULT_TRUSTED_DEPENDENCIES`) |
@@ -80,6 +80,9 @@ const [dayjs, loadsh] = await inspector.inspectAll(['dayjs', 'loadsh'])
   `foreign-host`), ≤ `maxTarballBytes` (else `too-large`), its sha512 compared with `dist.integrity`
   (`integrity` on mismatch, `no-integrity` when only a sha1 is declared). Returns `{ name, version,
   bytes, integrity, size }`; extract with `@owlmeans/file-streams`' `archiveHelper.extract`.
+- **`relations(name, version?)`** — what one release needs, from the version document (the latest when no
+  version is given): `dependencies` and `optional` names (npm repeats an optional dependency in
+  `dependencies`; it is listed as optional only).
 
 Every request goes through the inspector's shared `createPackageHttp`: `user-agent`, a timeout, and a
 retry on 429/502/503/504 after `retry-after` (else 1 s, 2 s, 4 s; ≤ 10 s each, `retries` times) —

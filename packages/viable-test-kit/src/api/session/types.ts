@@ -11,6 +11,8 @@ export interface TestSession {
   readonly profileId: string
   /** The organization (slug) the app's token names at sign-in; null when it names none. */
   readonly organization: string | null
+  /** The organization (slug) the session acts in now: the sign-in's, until `move` took the session to another. */
+  acting: () => string | null
   /** The token the next call presents; null once the app has ended the session (it refused the token). */
   token: () => string | null
   /** Take the app's update of the token; `undefined` — the app ended the session. */
@@ -32,6 +34,13 @@ export interface TestSessionHelper {
    * that failed otherwise; a message never holds a code, a token or a cookie.
    */
   open: (app: TestStackApp, identity: TestIdentity) => Promise<TestSession>
+  /**
+   * Move `session` into another organization of its person through the app's own switch (`dispatcher:oidc:organization`)
+   * — what the header's organization switch does in a browser: the app re-signs the session, and the session takes the
+   * token it answers. Throws `TestKitMisconfigured` when the session has ended or the app refuses (the person belongs
+   * to no organization of that slug); a message never holds a token.
+   */
+  move: (app: TestStackApp, session: TestSession, entitySlug: string) => Promise<void>
   /** A guard under `alias` over `session` — registered under every guard alias a client's protocols name. */
   guard: (alias: string, session: TestSession) => TestSessionGuard
 }

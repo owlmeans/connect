@@ -1,6 +1,9 @@
 /** The registry id the npm adapter registers under in the package inspector host. */
 export const NPM_REGISTRY = 'npm'
 
+/** The tag of the version an installer picks by default. */
+export const NPM_LATEST_TAG = 'latest'
+
 /** The public npm registry: packuments at `/<name>`, a version's document at `/<name>/<version>`. */
 export const NPM_REGISTRY_URL = 'https://registry.npmjs.org'
 

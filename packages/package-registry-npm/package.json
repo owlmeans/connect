@@ -1,6 +1,6 @@
 {
   "name": "@owlmeans/package-registry-npm",
-  "version": "0.2.9-rc.1",
+  "version": "0.2.9-rc.2",
   "description": "npm registry adapter for @owlmeans/package-inspector: packuments and readmes, bulk download counts of name neighbours, and the repository manifest name check.",
   "license": "MIT",
   "homepage": "https://owlmeans.com/docs/",

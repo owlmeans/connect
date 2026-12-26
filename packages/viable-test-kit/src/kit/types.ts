@@ -6,9 +6,11 @@ import type { TestBotKit } from '../bot/types.js'
 import type { TestBrowserKit, TestBrowserSession, TestSignInOptions } from '../browser/types.js'
 import type { TestCriteriaHelper } from '../criteria/types.js'
 import type { TestDataKit, TestDataOptions, TestResetResult } from '../data/types.js'
+import type { TestDocumentKit } from '../documents/types.js'
 import type { TestKitEnv } from '../env/types.js'
 import type { TestIamKit } from '../iam/types.js'
 import type { TestJobsKit, TestJobsOptions } from '../jobs/types.js'
+import type { TestMediaKit } from '../media/types.js'
 import type { FakeModel } from '../model/types.js'
 import type { PersonaSource, TestPersona } from '../personas/types.js'
 import type { TestPlanningKit } from '../planning/types.js'
@@ -55,6 +57,10 @@ export interface TestKit {
   readonly planning: TestPlanningKit
   /** Upload sessions through the project's stock upload mount. */
   readonly upload: TestUploadKit
+  /** Real document files with a known text, made in the process — for an upload, a file chooser or an address. */
+  readonly documents: TestDocumentKit
+  /** Real sound, video and picture files, a few kilobytes each — for an upload or a file chooser. */
+  readonly media: TestMediaKit
   readonly criteria: TestCriteriaHelper
   /** The current personas. */
   personas: () => TestPersona[]
@@ -62,11 +68,11 @@ export interface TestKit {
   usePersonas: (personas: readonly TestPersona[] | PersonaSource) => TestPersona[]
   /** The persona with `key`; throws `TestKitMisconfigured` naming the keys there are. */
   persona: (key: string) => TestPersona
-  /** `data.reset()`: empty the scratch schema and re-seed it. */
+  /** `data.reset()`: empty the scratch schema and re-seed it; `jobs.settled` counts from here on. */
   reset: () => Promise<TestResetResult>
   /** `browser.signIn(...)`. */
   signIn: (page: Page | TestBrowserSession, persona: string | TestPersona, opts?: TestSignInOptions) => Promise<void>
-  /** Close the database and broker connections and the browser; the model belongs to whoever started it. */
+  /** Close the database and broker connections, the served documents and the browser; the model belongs to whoever started it. */
   close: () => Promise<void>
 }
 

@@ -1,9 +1,9 @@
 {
   "schemaVersion": 3,
   "package": "@owlmeans/package-registry-npm",
-  "version": "0.2.9-rc.1",
-  "generatedAt": "2026-12-17T00:19:05.677Z",
-  "canonicalRepo": "https://github.com/owlmeans/connect",
+  "version": "0.2.9-rc.2",
+  "generatedAt": "2026-12-25T23:14:19.837Z",
+  "canonicalRepo": "https://github.com/owlmeans/common",
   "entries": [
     {
       "kind": "skill",

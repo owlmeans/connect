@@ -1,3 +1,4 @@
+import { AUTH_HEADER } from '@owlmeans/auth-common'
 import { EnvelopeKind, makeEnvelopeModel } from '@owlmeans/basic-envelope'
 import { createService } from '@owlmeans/context'
 import { oidcProtocols } from '@owlmeans/oidc'
@@ -98,6 +99,18 @@ export const createTestSessionHelper = (): TestSessionHelper => {
     return typeof value === 'string' && originOf(value) != null ? value : null
   }
 
+  /** The organization a token names — read, never verified (the app does); null when it names none or cannot be read. */
+  const slugOf = (token: string | null): string | null => {
+    if (token == null) return null
+    try {
+      const auth = makeEnvelopeModel<object>(token.split(' ')[1] ?? '', EnvelopeKind.Token).message() as { entitySlug?: unknown }
+
+      return typeof auth.entitySlug === 'string' && auth.entitySlug !== '' ? auth.entitySlug : null
+    } catch {
+      return null
+    }
+  }
+
   const open: TestSessionHelper['open'] = async (app, identity) => {
     const fail = failuresOf(identity, app)
     const issuer = originOf(identity.issuer)
@@ -170,14 +183,46 @@ export const createTestSessionHelper = (): TestSessionHelper => {
       : typeof auth.userId === 'string' && auth.userId !== '' ? auth.userId : null
     if (profileId == null) throw fail.failed('the app\'s sign-in process', 'answered a token naming nobody')
 
+    const organization = typeof auth.entitySlug === 'string' && auth.entitySlug !== '' ? auth.entitySlug : null
+
     return {
       persona: identity.persona,
       app: app.name,
       profileId,
-      organization: typeof auth.entitySlug === 'string' && auth.entitySlug !== '' ? auth.entitySlug : null,
+      organization,
+      // The token is the authority: an app's update of it (a switch, a refresh) may name another organization.
+      acting: () => slugOf(token) ?? organization,
       token: () => token,
       adopt: next => { token = next == null || next === '' ? null : next },
     } satisfies TestSession
+  }
+
+  const move: TestSessionHelper['move'] = async (app, session, entitySlug) => {
+    const where = `moving persona "${session.persona}" on app ${app.name} into organization "${entitySlug}"`
+    const held = session.token()
+    if (held == null) throw new TestKitMisconfigured(`${where}: the app has ended this session — sign in again`)
+    const api = app.apiUrl.replace(/\/+$/, '')
+    let response: Response
+    try {
+      response = await fetch(`${api}${oidcProtocols.organization.route.route.path}`, {
+        method: 'POST', redirect: 'manual', body: JSON.stringify({ entitySlug }),
+        headers: { 'content-type': 'application/json', accept: 'application/json', [AUTH_HEADER]: held },
+      })
+    } catch {
+      throw new TestKitMisconfigured(`${where}: the app's organization switch could not be reached`)
+    }
+    if (!response.ok) {
+      const code = (await response.text().catch(() => '')).match(TEST_SIGN_IN_ERROR_CODE)?.[0]
+      throw new TestKitMisconfigured(`${where}: the app answered ${response.status}${code != null ? ` (${code.split(held).join(TEST_SIGN_IN_REDACTED)})` : ''}`
+        + ' — the person belongs to no organization of that slug (name it by the `entitySlug` a call answered), or the app keeps no organizations')
+    }
+    const answer = await response.json().catch(() => null) as { token?: unknown } | null
+    const token = typeof answer?.token === 'string' && answer.token !== '' ? answer.token : null
+    if (token == null) throw new TestKitMisconfigured(`${where}: the app's organization switch answered no token`)
+    session.adopt(token)
+    if (session.acting() !== entitySlug) {
+      throw new TestKitMisconfigured(`${where}: the app answered a session that does not act there`)
+    }
   }
 
   const guard: TestSessionHelper['guard'] = (alias, session) =>
@@ -188,7 +233,7 @@ export const createTestSessionHelper = (): TestSessionHelper => {
       update: async token => { session.adopt(token) },
     }, service => async () => { service.initialized = true })
 
-  return { open, guard }
+  return { open, move, guard }
 }
 
 export const testSessionHelper = createTestSessionHelper()

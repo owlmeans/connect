@@ -13,6 +13,7 @@ import { route, RouteMethod } from '@owlmeans/route'
 import { ProjectArea, TestLevel } from '@owlmeans/viable-common'
 import type { TestKitEnv } from '../src/env/types.js'
 import { TestKitMisconfigured, TestKitUnavailable } from '../src/errors.js'
+import { TEST_IAM_ACCESS_ENV } from '../src/iam/consts.js'
 import type { TestIamGrant, TestIamMember, TestIamOrganization, TestIamOrganizationList } from '../src/iam/types.js'
 import { makeTestKit } from '../src/kit.js'
 import type { TestKit } from '../src/kit/types.js'
@@ -263,6 +264,49 @@ describe('viable-test-kit — kit.iam.through(owner)', () => {
       expect(state.created).toEqual(['Second shop'])
     } finally {
       mode.tenanted = true
+    }
+  })
+
+  test('where nobody works in organizations the rights are the owner console\'s: the stack\'s sign-in service is asked, never the app', async () => {
+    reset()
+    const asked: unknown[] = []
+    let answers: [number, unknown] = [200, { access: true }]
+    const control = createServer((req, res) => {
+      void bodyOf(req).then(body => { asked.push(body); json(res, ...answers) })
+    })
+    await new Promise<void>(resolve => { control.listen(0, '127.0.0.1', resolve) })
+    const before = process.env[TEST_IAM_ACCESS_ENV]
+    mode.tenanted = false
+    try {
+      const kit = kitOf({ identities: identitiesFile() })
+      const owner = await kit.api.signedIn('owner')
+      delete process.env[TEST_IAM_ACCESS_ENV]
+      await expect(kit.iam.through(owner).revoke('user', 'order--create')).rejects.toBeInstanceOf(TestKitUnavailable)
+      process.env[TEST_IAM_ACCESS_ENV] = `http://127.0.0.1:${(control.address() as AddressInfo).port}/access`
+
+      await kit.iam.through(owner).revoke('user', 'order--create')
+      answers = [200, { access: true, grant: { profileId: 'sub-user', permission: 'order--edit', resources: ['order-1'] } }]
+      expect(await kit.iam.through(owner).grant('user', 'order--edit', ['order-1'])).toMatchObject({ permission: 'order--edit' })
+      expect(asked).toEqual([
+        { action: 'revoke', permission: 'order--create', email: 'user@personas.test' },
+        { action: 'grant', permission: 'order--edit', resources: ['order-1'], email: 'user@personas.test' },
+      ])
+      expect(state.grants).toHaveLength(0)
+
+      // Its refusal is the test's, by name; an answer that is no such change is none; only the owner is served.
+      answers = [409, { error: 'permission:unknown:order--fly' }]
+      await expect(kit.iam.through(owner).grant('user', 'order--fly')).rejects.toThrow(/did not grant "order--fly".*permission:unknown/)
+      answers = [200, { reset: 3 }]
+      await expect(kit.iam.through(owner).revoke('user', 'order--edit')).rejects.toBeInstanceOf(TestKitMisconfigured)
+      const count = asked.length
+      await expect(kit.iam.through(await kit.api.signedIn('user')).grant('user', 'order--edit')).rejects.toThrow(/does not own the product/)
+      await expect(kit.iam.through(owner).grant('user', 'project--operator')).rejects.toBeInstanceOf(TestKitMisconfigured)
+      expect(asked).toHaveLength(count)
+    } finally {
+      mode.tenanted = true
+      if (before == null) delete process.env[TEST_IAM_ACCESS_ENV]
+      else process.env[TEST_IAM_ACCESS_ENV] = before
+      await new Promise<void>(resolve => { control.close(() => { resolve() }) })
     }
   })
 

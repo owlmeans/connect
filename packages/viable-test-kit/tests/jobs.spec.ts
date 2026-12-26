@@ -174,6 +174,50 @@ if (url == null) {
         await jobs.close()
       }
     }, 60_000)
+
+    test('settled counts only the jobs enqueued since the test began: another test\'s failures are not this one\'s', async () => {
+      process.env.VALKEY_URL = url
+      process.env.VALKEY_PREFIX = prefix
+      const jobs = createTestJobsKit({ queues })
+      try {
+        expect((await jobs.run('job:refuse', { body: { id: 'earlier' } })).state).toBe('failed')
+        expect((await jobs.settled({ queues: [QUEUE] })).failed).toBeGreaterThan(0)
+        jobs.fresh()
+        expect(await jobs.settled({ queues: [QUEUE] })).toEqual({ completed: 0, failed: 0 })
+        await jobs.run('job:echo', { body: { id: 'mine' } })
+        expect(await jobs.settled({ queues: [QUEUE] })).toEqual({ completed: 1, failed: 0 })
+        await jobs.run('job:refuse', { body: { id: 'mine' } })
+        expect(await jobs.settled({ queues: [QUEUE] })).toEqual({ completed: 1, failed: 1 })
+      } finally {
+        await jobs.close()
+      }
+    }, 60_000)
+
+    test('settled never waits for a schedule: its next run always stands in the queue', async () => {
+      process.env.VALKEY_URL = url
+      process.env.VALKEY_PREFIX = prefix
+      const jobs = createTestJobsKit({ queues })
+      const client = await worker.service<{ client: () => Promise<import('ioredis').Redis> }>(REDIS_ALIAS).client()
+      const queue = new Queue(QUEUE, { connection: client, prefix: queueConnectionHelper.queuePrefix(prefix) })
+      try {
+        await queue.upsertJobScheduler('nightly', { every: 3_600_000 }, { name: 'job:echo', data: { alias: 'job:echo' } })
+        await queue.upsertJobScheduler('nightly', { every: 3_600_000 }, { name: 'job:echo', data: { alias: 'job:echo' } })
+        jobs.fresh()
+        await jobs.run('job:echo', { body: { id: 'mine' } })
+        const delayed = (await queue.getDelayed()).map(job => job.id)
+        expect(delayed.some(id => id?.startsWith('repeat:'))).toBe(true)
+        expect(await jobs.settled({ queues: [QUEUE], timeoutMs: 5_000 })).toEqual({ completed: 1, failed: 0 })
+        // A job of the test itself that waits for its moment is still waited for.
+        await queue.add('job:echo', { alias: 'job:echo' }, { delay: 700 })
+        const started = Date.now()
+        expect((await jobs.settled({ queues: [QUEUE], timeoutMs: 5_000 })).completed).toBe(2)
+        expect(Date.now() - started).toBeGreaterThanOrEqual(500)
+      } finally {
+        await queue.removeJobScheduler('nightly')
+        await queue.close()
+        await jobs.close()
+      }
+    }, 60_000)
   })
 }
 

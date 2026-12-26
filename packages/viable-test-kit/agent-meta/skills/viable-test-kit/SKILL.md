@@ -1,6 +1,6 @@
 ---
 name: viable-test-kit
-description: How to use @owlmeans/viable-test-kit (OwlMeans connect) — the public test kit of a generated application on the OwlMeans Viable rails, in its tests/<level> folders. testKit() and makeTestKit (the level's environment by the TEST_ENV_TABLE names), the preloads ./preload/{unit,integration,e2e}, the scripted fake model on the chat-completions wire (startFakeModel, the ./model subpath), api (calls typed by the project's protocols as a persona through the probe header, on the api of the app a protocol is registered for; kit.api.signedIn — a persona signed in for real through the app's own sign-in over HTTP, TestKitUnavailable where no test sign-in service runs), probe (organization keys), data (scratch-schema reset, seeds), jobs (a named job on the stack's worker; settled — the queues gone quiet), personas (personaHelper.read — the tree's personas.json), iam (kit.iam.through(owner) — members, grants, organizations through the seed's own api.iam.*), planning (kit.planning.through — containers, stages, cards, moves over the stock planning tree), upload (kit.upload.through — a sealed session over the stock upload tree), browser (persona sign-in through the test IAM, the return to the gate — TestKitReturnLost, identities, failure artifacts), bot (the mock transport) and criteria-tagged names. Use when writing, generating or running a target's tests, or preparing their environment.
+description: How to use @owlmeans/viable-test-kit (OwlMeans connect) — the public test kit of a generated application on the OwlMeans Viable rails, in its tests/<level> folders. testKit() and makeTestKit (the level's environment by the TEST_ENV_TABLE names), the preloads ./preload/{unit,integration,e2e}, the scripted fake model on the chat-completions wire (startFakeModel, the ./model subpath), api (calls typed by the project's protocols as a persona through the probe header, on the api of the app a protocol is registered for; kit.api.signedIn — a persona signed in for real through the app's own sign-in over HTTP, TestKitUnavailable where no test sign-in service runs), probe (organization keys), data (scratch-schema reset, seeds), jobs (a named job on the stack's worker; settled — the queues gone quiet), personas (personaHelper.read — the tree's personas.json), iam (kit.iam.through(owner) — members, grants, organizations through the seed's own api.iam.*), planning (kit.planning.through — containers, stages, cards, moves over the stock planning tree), upload (kit.upload.through — a sealed session over the stock upload tree), documents (kit.documents.sample / make / serve — real md, txt, html, docx, doc and pdf files with a known text), media (kit.media.sample — real mp3, wav, mp4, webm, png and jpg files with known facts), browser (persona sign-in through the test IAM, the return to the gate — TestKitReturnLost, identities, failure artifacts), bot (the mock transport) and criteria-tagged names. Use when writing, generating or running a target's tests, or preparing their environment.
 user-invocable: false
 ---
 <!-- AUTO-GENERATED — do not edit. Regenerate via sync-agent-meta. -->
@@ -68,9 +68,9 @@ reading the environment itself goes through it.
 A job against a stack also receives the tree's `DATABASE_URL` and `VALKEY_URL` and the stack's own
 `VALKEY_PREFIX` — what `data` and `jobs` connect with.
 
-The kit: `level`, `env`, `model`, `probe`, `api`, `data`, `jobs`, `browser`, `bot`, `iam`, `planning`, `upload`, `criteria`,
+The kit: `level`, `env`, `model`, `probe`, `api`, `data`, `jobs`, `browser`, `bot`, `iam`, `planning`, `upload`, `documents`, `media`, `criteria`,
 `personas()`, `usePersonas(list | source)`, `persona(key)` (throws naming the keys there are),
-`reset()` (= `data.reset()`), `signIn(page, persona)`, `close()` (database, broker and browser; the
+`reset()` (= `data.reset()`), `signIn(page, persona)`, `close()` (database, broker, served documents and browser; the
 model belongs to whoever started it).
 
 ## Preloads
@@ -204,6 +204,17 @@ browser does. `profileId` is the token's (the sign-in service's pairwise subject
 organization (the test stack's sign-in service holds its organizations under those keys). What reads a person's
 session at the sign-in service — organizations (list, all, create), members, grants, invitations, rename, owner —
 refuses the probe and answers this client; an organization resolved by its slug (`organizations.entity`) answers the probe.
+
+**Acting in another organization.** A session acts in the organization it signed in to. `await client.actIn(entitySlug)`
+moves it into another organization of the person — one the test has just created — through the app's OWN switch
+(`POST /authenticate/oidc/organization`, `testSessionHelper.move`), the endpoint the header's organization switch calls
+in a browser: the app re-signs the session and the session takes that token. It answers the client that names the
+organization (`organization`; `organizationKey` is null — the sign-in service keeps a created organization under a key
+of its own, so its rows are read through the api); the session is ONE, so every client of that sign-in acts there from
+then on. The slug is the one a call answered (`entitySlug` of the app's create or list), never written by hand. A
+refusal is `TestKitMisconfigured` naming the organization and the app's code (`auth:organization`: the person belongs to
+none of that slug), never the token, and leaves the session where it was. A criterion that has a person "sign in to act
+in" or "switch to" an organization is written with it.
 - Safety: it follows only addresses on the origin of the identity's `issuer`, so a stack whose sign-in is not its own
   mock is never driven; it reads no `OIDC_SECRET`, and no message holds a code, a token or a cookie (each value seen
   is blanked out of the message; no `cause` is attached).
@@ -234,6 +245,12 @@ alias (`TEST_IAM_SEED_ALIASES`: `api:iam:{mine,members,invite,grant,revoke,creat
   (`project--admin`, `project--operator` — `TEST_IAM_AREA_MARKERS`: the platform gives them, the sign-in service
   answers `runtime:not-grantable` for either; the refusal's message names the persona to use instead) and a persona
   that is not a member (`add` it first); the app's own refusal (a member who is no owner) is thrown as the call's error.
+- Where nobody of the product works in organizations (`api.iam.mine` answers no `tenanted`), or the persona's area has
+  none where others have, rights are the platform's owner console's to give and the application's own handler is refused
+  (`iam:organization:untenanted`). `grant` and `revoke` read this and ask the stack's sign-in service itself, on the
+  loopback (`VIABLE_TEST_IAM_ACCESS`, set beside the reset): the same call in a test, for the product's owner only, a
+  permission the project does not declare refused. The app gets no endpoint for it. `add` and `organization` stay the
+  application's.
 - `organization(title)` → `TestKitUnavailable` where `api.iam.mine` answers `tenanted` other than `true` (absent reads
   false, as the seed's contract says); every member → `TestKitUnavailable` where the run hands out no identities.
 - A grant reaches the grantee's claims once they sign in after it; the stack's per-test reset takes it away.
@@ -244,8 +261,9 @@ alias (`TEST_IAM_SEED_ALIASES`: `api:iam:{mine,members,invite,grant,revoke,creat
 
 ## Security of the test helpers
 
-- No new endpoint anywhere: the kit reaches the app's data only through the app's own routes, and its people only
-  app-scoped through the stack's IAM mock (the seed's handlers ask it as the signed-in person).
+- No new endpoint in the app: the kit reaches the app's data only through the app's own routes, and its people only
+  app-scoped through the stack's IAM mock (the seed's handlers ask it as the signed-in person; an owner-console right
+  is asked of the mock's own loopback control, which exists beside a test stack alone).
 - `TestKitUnavailable` where no mock exists — a production-mode slot, the local executor: no identities file.
 - Never a `viable--*` name: `personaHelper.read` drops them from the persona source, `kit.iam` refuses to grant one.
 - No secret, token or cookie in a message, log or artifact: sign-in steps blank every value they saw; a navigation
@@ -263,7 +281,10 @@ alias (`TEST_IAM_SEED_ALIASES`: `api:iam:{mine,members,invite,grant,revoke,creat
 `kit.data.reset()` empties every table of the scratch schema (identities restarted; the migrations
 table `_owlmeans_migrations`, the auth tables `TEST_AUTH_TABLES` — `owl_auth_session`, `owl_auth_cache`:
 the running api's sign-in state, so a signed-in page keeps its session across a reset — and `keep` left
-alone) and runs the seed hooks; it refuses a schema that does not start with `test_`. The database is `DATABASE_URL` (or `opts.url`), the schema
+alone) and runs the seed hooks; it refuses a schema that does not start with `test_`. Its truncate takes every table
+at once under a running stack, so the server may end it for a deadlock with a request or a job still at work
+(`TEST_DEADLOCK_CODE` `40P01`): it is run again, up to `TEST_RESET_RETRIES` times, `TEST_RESET_RETRY_MS` × the run's
+number apart — any other error, and a deadlock past the last run, is thrown. The database is `DATABASE_URL` (or `opts.url`), the schema
 `VIABLE_TEST_DB_SCHEMA` (or `opts.schema`). `seed(hook)` adds a hook (`tests/kit/seed.ts`), handed the
 schema and a `query` inside it; `tables()`, `query(sql, params)`, `close()`.
 
@@ -282,10 +303,11 @@ producer only — it never consumes; the broker packages load on the first `run`
 connections (the kit's own `close` does).
 
 `kit.jobs.settled({ queues?, quietMs = 300, timeoutMs? })` → `{ completed, failed }` waits for work a test does not
-name (a producer's job, a schedule's run): it polls the broker's counts of the watched queues (every queue given when
+name (a producer's job): it polls the broker's counts of the watched queues (every queue given when
 `queues` is absent) on the same producer connection, one queue after another, until none is waiting, active or delayed
-for `quietMs`. The counts are the broker's under the stack's prefix — the whole run's, not this test's (a queue that
-removes finished jobs keeps none): take one answer before the action and one after. Refusals as `run`'s
+for `quietMs`. A schedule's own runs are left out of the wait and of the counts: its next run always stands in the
+queue, delayed. The counts are this test's: the jobs enqueued since `kit.reset()` (`kit.jobs.fresh()` marks the start by
+hand; without either, every job the run's stack kept). A queue that removes finished jobs keeps none. Refusals as `run`'s
 (`TestKitMisconfigured` naming the declared queues; `TestJobTimeout` naming how many jobs were still busy).
 
 ## planning — the stock planning tree
@@ -310,6 +332,47 @@ true })` tree) → thin calls, no client-planning store or feed; `@owlmeans/plan
 under it, symlinks skipped): open, every file with no client precheck (the server decides — a refusal is a rejected
 row of `files`, never a throw), seal. `refs` = `{ session, file }` per accepted file — what the app's record keeps.
 A tree not given to `kit.api.use` → `TestKitMisconfigured`; a failure the server answered → thrown naming the file.
+
+## documents — files with a known text, made in the process
+
+No fixture on disk, no writer to install: a test asks for a file and asserts its `text`.
+
+- `kit.documents.sample(format)` — `md`, `txt`, `html`, `docx`, `pdf` with one title and text (letters past Western
+  European ones in it), and `doc`, a genuine Word 97–2003 file whose `text` is one of its paragraphs.
+- `kit.documents.make({ format, text, title?, name? })` — any of them; `text` is paragraphs split by a blank
+  line. The pdf wraps long lines (compare words, not line breaks), maps every character back to Unicode, and refuses
+  a text of over 250 distinct characters (`TestKitMisconfigured`). The `doc` is a binary Word file with the text and
+  no styles: made for an application's reader, not to be opened in Word.
+- Both answer `{ format, name, mime, bytes, text, title?, upload, payload }`: `upload` goes to
+  `kit.upload.through(client, uploads).send([document.upload])`, `payload` to
+  `page.locator('input[type="file"]').setInputFiles(document.payload)`.
+- `await kit.documents.serve(document)` → its address on the loopback until `kit.close()`. An application of the test
+  stack reads it: its document helper admits a loopback address under `VIABLE_TEST_STACK=1` and refuses it elsewhere.
+
+`tests/documents.spec.ts` reads every one back with `@owlmeans/document-text`, the reader a target uses. The `doc`
+sample's licence is the package's `THIRD-PARTY-NOTICES.txt`.
+
+## media — sound, video and picture files
+
+`kit.media.sample(format)` — `mp3`, `wav` (a two-second tone), `mp4`, `webm` (two seconds of a moving test picture with
+sound), `png`, `jpg` (the picture, 96×72): `{ format, name, mime, bytes, seconds?, width?, height?, sound, title?, upload,
+payload }`, the last two as a document's. The files ship inside the kit (`src/media/samples.local.ts`, made with ffmpeg
+from its own test sources): the test tools carry nothing that writes sound or video. The `mp4` holds MPEG-4 Part 2, which
+a server reads and a browser does not play — a test that plays a video takes `webm`.
+
+## upload folder — what an agent-driven browser's file dialog offers
+
+`makeTestUploadFolder(dir)` → `{ dir, fill, make, prepared }`, for the HOST of a browser session, never for a test:
+
+- `fill(own?)` writes the samples (`document.<format>`, `sample.<format>`, `photo.png`, `notes.txt`), then the regular
+  files of `own` (the project's `tests/fixtures/files`) over them; a symbolic link is not followed.
+- `make([{ name, text, title? }])` writes real documents, the format read off the extension; a path, an unknown extension
+  or an empty text throws `TestKitMisconfigured`, and a link standing under the name is replaced, not written through.
+- `prepared(args)` turns the arguments of a session's `upload` action: its `make` documents are written and named in `files`.
+
+The preview pod's browser driver and the viable library's test host both open their sessions over this one folder: a
+sample promised by one and missing in the other left every upload criterion unreachable in real projects while the
+host's own runs passed. A folder of either's own is the thing not to write again. `tests/upload-folder.spec.ts`.
 
 
 ## Personas
@@ -359,13 +422,19 @@ returns at once — and leaves a page that never settles as it is.
   for every page of the session (its `goto`, `signIn` and `signedOutGate`), `goto(path, { consent: 'ignore' })` for
   one page. Such a test decides the consent itself — before a sign-in — and nothing else answers it.
 
-- `signIn(page, persona, { path?, method?, timeoutMs? })` signs in through the test IAM, starting at
+- `signIn(page, persona, { path?, from?, method?, timeoutMs? })` signs in through the test IAM, starting at
   `path`, else at the path `signedOutGate` last opened on that page (the gate the test just met — and
-  where the person lands after), else the persona's area, else `/`: the identity's
+  where the person lands after), else the persona's area — in the persona's OWN app (the owner's is the admin app,
+  whichever app the session was opened for) —, else `/`: the identity's
   cookie when it has one, its `login_hint` added only to authorization requests sent to its issuer,
   else its button in the persona picker; the cookie consent answered at the start and where it lands (above),
   the marketing-consent step after it; done when `[data-require-auth]` is gone. A guest is left signed out; a persona with no identity
   throws `TestKitMisconfigured`.
+- **From the header.** `signIn(session, persona, { from: 'header' })` is the person's own press on a page that shows
+  itself signed out: it clicks the open page's header "Sign in" (`HEADER_SIGN_IN_SELECTOR`, `a[data-header-action]` —
+  the template's `HeaderActions`; "Log out" is a button), so the sign-in runs in THAT page's app and lands where the
+  app returns — its home page; no place is awaited, the test asserts it. `TestKitMisconfigured` when the page shows no
+  such control within `TEST_HEADER_SIGN_IN_TIMEOUT_MS` (a blank page, a file answer) or a `path` is given beside it.
 - **The return.** A sign-in given a `path`, or started from a `signedOutGate`, must come back there: once the page is
   back on the app (past the dispatcher) it has `TEST_RETURN_GRACE_MS` (5 s) to reach that pathname, else
   `TestKitReturnLost(expected, landed, trail)` is thrown at once — never a 30 s locator timeout on the page the test
@@ -383,7 +452,7 @@ returns at once — and leaves a page that never settles as it is.
   the sign-in screen came. The path is remembered for the page: a following `signIn` without a `path`
   signs in from it. The gate stands at the address of a signed-in area only: a page of the guest area —
   the app's own address — shows itself to a signed-out visitor (`signIn` is `false` there). Open such a
-  page with `session.goto(path)`; a `signIn` without a `path` then starts from its header's "Sign in".
+  page with `session.goto(path)`; the sign-in that starts from its header's "Sign in" is `{ from: 'header' }` (above).
 - `dialogs(page)` → the one record dialog: `wait({ name? })` after its entry animation, `close()`,
   `clickOutside()`.
 - `kit.browser.test(name, body, { app?, persona?, consent?, timeoutMs?, file? })` — a `bun test` case over a
@@ -391,7 +460,9 @@ returns at once — and leaves a page that never settles as it is.
   and recorded, then the failure is rethrown. The evidence covers EVERY session the test has open, the ones its
   body opened with `open()` included: one tree per open page in `aria.yaml`, the newest session first (they share
   the bound), the newest page's screenshot, the console and network of all in time order; every one of them is
-  closed with the test. `capture(session, name)` records one session on demand.
+  closed with the test. `capture(session, name)` records one session on demand. In `network.json` a refused call (an
+  `xhr` or `fetch`, 4xx or 5xx) carries `answer`: why the application refused it, in one line — an OwlMeans error's
+  message without its stack, else the body's head (`TEST_ANSWER_CHARS`, 300).
 - The accessibility tree (`aria.yaml`, kind `aria`) is the topmost open dialog's when one is visible, else the
   page's `body` — Playwright's `ariaSnapshot`, headed `# the open dialog|the page at <origin+path>` (no query),
   cut at a line past `TEST_ARIA_CHARS` (20 000); a page that gives no tree within `TEST_ARIA_TIMEOUT_MS` leaves none.

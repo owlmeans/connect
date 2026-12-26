@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
+import pg from 'pg'
 import { configureLog, logConfig } from '@owlmeans/log'
 import { createTestDataKit } from '../src/data.js'
 import { TestKitMisconfigured } from '../src/errors.js'
@@ -100,6 +101,31 @@ if (url == null) {
         await data.close()
       }
     })
+
+    test('runs its truncate again when the server ends it for a deadlock with the running stack', async () => {
+      // The app's side of the deadlock: a transaction that holds `task` and then asks for `country` — while the reset,
+      // which takes its tables in name order, holds `country` and waits for `task`.
+      const rival = new pg.Client({ connectionString: url })
+      await rival.connect()
+      const data = createTestDataKit({ url, schema })
+      try {
+        await rival.query('BEGIN')
+        await rival.query(`LOCK TABLE "${schema}".task IN ACCESS EXCLUSIVE MODE`)
+        const resetting = data.reset()
+        await new Promise(resolve => { setTimeout(resolve, 300) })
+        // Whichever the server ends, the other goes on: the rival releases what it holds either way.
+        const asked = await rival.query(`LOCK TABLE "${schema}".country IN ACCESS EXCLUSIVE MODE`).then(() => 'granted', () => 'ended')
+        await rival.query(asked === 'granted' ? 'COMMIT' : 'ROLLBACK')
+
+        const result = await resetting
+        expect(result.truncated.sort()).toEqual(['country', 'note', 'task'])
+        // The reset waited longest, so the server ended it — and it went through on its next run.
+        expect(asked).toBe('granted')
+      } finally {
+        await rival.end().catch(() => undefined)
+        await data.close()
+      }
+    }, 30_000)
 
     test('refuses a schema that is not a scratch schema', async () => {
       const data = createTestDataKit({ url, schema: 'app' })

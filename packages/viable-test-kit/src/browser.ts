@@ -9,10 +9,10 @@ import type { TestArtifact, TestStackApp } from '@owlmeans/viable-common'
 import { makeArtifactWriter } from './browser/artifacts.js'
 import { callerHelper } from './browser/caller.js'
 import {
-  DISPATCHER_SEGMENT, LOGIN_METHOD_SELECTOR, LOGIN_TERMS_SELECTOR, MARKETING_CONSENT_SELECTOR, PANEL_LOADING_SELECTOR,
-  REQUIRE_AUTH_SELECTOR, TEST_ARTIFACTS_DEFAULT_DIR, TEST_BROWSER_LOCALE, TEST_BROWSER_TEST_TIMEOUT_MS,
-  TEST_BROWSER_TIMEZONE, TEST_BROWSER_VIEWPORT, TEST_CONSENT_TIMEOUT_MS, TEST_CONSOLE_LIMIT, TEST_NETWORK_LIMIT,
-  TEST_RETURN_GRACE_MS, TEST_SETTLE_TIMEOUT_MS, TEST_SIGN_IN_TIMEOUT_MS,
+  DISPATCHER_SEGMENT, HEADER_SIGN_IN_SELECTOR, LOGIN_METHOD_SELECTOR, LOGIN_TERMS_SELECTOR, MARKETING_CONSENT_SELECTOR,
+  PANEL_LOADING_SELECTOR, REQUIRE_AUTH_SELECTOR, TEST_ANSWER_CHARS, TEST_ANSWER_FIELDS, TEST_ARTIFACTS_DEFAULT_DIR, TEST_BROWSER_LOCALE, TEST_BROWSER_TEST_TIMEOUT_MS,
+  TEST_BROWSER_TIMEZONE, TEST_BROWSER_VIEWPORT, TEST_CONSENT_TIMEOUT_MS, TEST_CONSOLE_LIMIT, TEST_HEADER_SIGN_IN_TIMEOUT_MS,
+  TEST_NETWORK_LIMIT, TEST_RETURN_GRACE_MS, TEST_SETTLE_TIMEOUT_MS, TEST_SIGN_IN_TIMEOUT_MS,
 } from './browser/consts.js'
 import { makeRecordDialogHelper } from './browser/dialog.js'
 import { testIdentitiesHelper } from './browser/identities.js'
@@ -81,7 +81,16 @@ export const createTestBrowserKit = (opts: TestBrowserKitOptions): TestBrowserKi
     ...(entry.status != null ? { status: entry.status } : {}),
     ...(entry.failure != null ? { failure: entry.failure } : {}),
     resource: entry.resourceType,
+    ...(entry.answer != null ? { answer: entry.answer } : {}),
   }))
+
+  /** Why a call was refused, in one line: the message of an OwlMeans error — never its stack —, else the body's head. */
+  const answerOf = (body: string): string => {
+    const [, message] = body.split(TEST_ANSWER_FIELDS)
+    const said = (message ?? body).replace(/\s+/g, ' ').trim()
+
+    return said.length > TEST_ANSWER_CHARS ? `${said.slice(0, TEST_ANSWER_CHARS)}…` : said
+  }
 
   const open: TestBrowserKit['open'] = async (openOpts = {}) => {
     launched = true
@@ -100,7 +109,7 @@ export const createTestBrowserKit = (opts: TestBrowserKitOptions): TestBrowserKi
     // Texts cut as every report of the kit is cut (`TEST_TRUNCATION_MARK`).
     const capture = makeBrowserCapture(page, {
       bareUrls: true, bounds: { consoleEntries: TEST_CONSOLE_LIMIT, networkEntries: TEST_NETWORK_LIMIT },
-      cut: reportBoundHelper.message,
+      cut: reportBoundHelper.message, answerOf,
     })
     context.on('page', capture.attach)
     let closed = false
@@ -147,7 +156,11 @@ export const createTestBrowserKit = (opts: TestBrowserKitOptions): TestBrowserKi
       throw new TestKitMisconfigured(`no sign-in identity for persona "${key}" (${TestEnv.Identities})`)
     }
     const app = appOf(identity.app ?? known?.app ?? (isSession(target) ? target.app?.name : null))
-    if (known == null && signOpts.path == null && gated.get(page) == null) {
+    const header = signOpts.from === 'header'
+    if (header && signOpts.path != null) {
+      throw new TestKitMisconfigured('`from: \'header\'` signs in from the open page: give it no `path`')
+    }
+    if (!header && known == null && signOpts.path == null && gated.get(page) == null) {
       // An identity no persona lists has no area to start from: the home page shows no sign-in, and the wait for
       // its methods only times out (4.1-A-r14). Say so at once.
       const listed = opts.personas().filter(each => each.signedIn !== false).map(each => each.key).join(', ')
@@ -174,18 +187,31 @@ export const createTestBrowserKit = (opts: TestBrowserKitOptions): TestBrowserKi
     const trail = navigationHelper.watch(page)
     try {
       // The gate the test just met is where the person signs in from — and where they land after it.
-      const from = signOpts.path != null ? urlOf(app, signOpts.path) : gated.get(page)
-      const start = from ?? urlOf(app, known?.path ?? '/')
-      await page.goto(start, { waitUntil: 'domcontentloaded' })
+      const from = header ? undefined : signOpts.path != null ? urlOf(app, signOpts.path) : gated.get(page)
       const helper = makePageHelper(page)
-      // The app refuses a sign-in until consent is given: decided here once the store has settled, however long a
-      // cold app takes to mount — never a fixed short look that a slow first paint outlasts.
-      await decideConsent(page, timeout)
+      // A sign-in from the header stays in the open page's app: the persona's own area may be another app's.
+      const standing = header && /^https?:/.test(page.url()) ? new URL(page.url()).origin : null
+      if (header) {
+        const control = page.locator(HEADER_SIGN_IN_SELECTOR).first()
+        const shown = standing != null && await control
+          .waitFor({ state: 'visible', timeout: Math.min(TEST_HEADER_SIGN_IN_TIMEOUT_MS, timeout) }).then(() => true, () => false)
+        if (!shown) {
+          throw new TestKitMisconfigured('the open page shows no header "Sign in" to sign in from — open a page of the'
+            + ' guest area signed out first (`session.goto(\'/\')`), or sign in without `from`')
+        }
+        await decideConsent(page, timeout)
+        await control.click()
+      } else {
+        await page.goto(from ?? urlOf(app, known?.path ?? '/'), { waitUntil: 'domcontentloaded' })
+        // The app refuses a sign-in until consent is given: decided here once the store has settled, however long a
+        // cold app takes to mount — never a fixed short look that a slow first paint outlasts.
+        await decideConsent(page, timeout)
+      }
       const methods = page.locator(LOGIN_METHOD_SELECTOR)
       await methods.first().waitFor({ state: 'visible', timeout })
       const terms = page.locator(LOGIN_TERMS_SELECTOR).first()
       if (await terms.count() > 0 && !await terms.isChecked()) await terms.check()
-      const webOrigin = app != null ? new URL(app.webUrl).origin : new URL(page.url()).origin
+      const webOrigin = standing ?? (app != null ? new URL(app.webUrl).origin : new URL(page.url()).origin)
       const returned = (url: URL): boolean => url.origin === webOrigin && !url.pathname.includes(DISPATCHER_SEGMENT)
       const back = page.waitForURL(returned, { timeout })
       back.catch(() => undefined)
