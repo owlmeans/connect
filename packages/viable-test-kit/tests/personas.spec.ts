@@ -13,6 +13,7 @@ import { personaHelper } from '../src/personas.js'
 import { PERSONA_SOURCE_DIR, PERSONA_SOURCE_FILE, PERSONA_TENANCY_ENV } from '../src/personas/consts.js'
 import type { PersonaSource } from '../src/personas/types.js'
 import { createRelayModel } from '../src/model/relay.js'
+import { probeHelper } from '../src/probe.js'
 
 /** Personas derived from the app map, areas, tenancy and audiences, and the sign-in identities file. Offline. */
 
@@ -29,11 +30,11 @@ const splitMap = (): AppMap => {
 }
 
 describe('viable-test-kit — personas', () => {
-  test('the legacy map: the owner, one persona per signed-in area, the guest', () => {
+  test('the legacy map: the owner, one persona per signed-in area, a second ordinary person, the guest', () => {
     const personas = personaHelper.derive()
 
-    expect(personas.map(persona => persona.key)).toEqual(['owner', 'user', 'admin', 'operator', 'guest'])
-    expect(personas.map(persona => persona.path)).toEqual(['/admin', '/frontoffice', '/admin', '/backoffice', '/'])
+    expect(personas.map(persona => persona.key)).toEqual(['owner', 'user', 'admin', 'operator', 'user-2', 'guest'])
+    expect(personas.map(persona => persona.path)).toEqual(['/admin', '/frontoffice', '/admin', '/backoffice', '/frontoffice', '/'])
     expect(personaHelper.find(personas, 'owner').permissions).toEqual([ADMIN_PERMISSION])
     expect(personaHelper.find(personas, 'user').permissions).toEqual([])
     expect(personaHelper.find(personas, 'operator').permissions).toEqual([OPERATOR_PERMISSION])
@@ -50,7 +51,7 @@ describe('viable-test-kit — personas', () => {
     expect(appMapHelper.validate(map)).toEqual([])
     const personas = personaHelper.derive({ apps: map, tenancy: { operators: true, users: false } })
 
-    expect(personas.map(persona => persona.key)).toEqual(['owner', 'user', 'admin', 'operator', 'dispatch', 'other-org-member', 'guest'])
+    expect(personas.map(persona => persona.key)).toEqual(['owner', 'user', 'admin', 'operator', 'dispatch', 'other-org-member', 'user-2', 'guest'])
     expect(personaHelper.find(personas, 'admin')).toMatchObject({ app: 'admin', path: '/admin' })
     expect(personaHelper.find(personas, 'dispatch')).toMatchObject({
       app: 'admin', kind: ProjectArea.Operator, permissions: ['project--dispatch'], tenanted: true,
@@ -73,9 +74,47 @@ describe('viable-test-kit — personas', () => {
       permissions: { user: ['order--list'], 'user/Store managers': ['store--edit'] },
     })
 
-    expect(personas.map(persona => persona.key)).toEqual(['owner', 'user-customers', 'user-store-managers', 'admin', 'operator', 'guest'])
+    expect(personas.map(persona => persona.key)).toEqual([
+      'owner', 'user-customers', 'user-store-managers', 'admin', 'operator', 'user-customers-2', 'user-store-managers-2', 'guest',
+    ])
     expect(personaHelper.find(personas, 'user-customers')).toMatchObject({ audience: 'Customers', permissions: ['order--list'] })
     expect(personaHelper.find(personas, 'user-store-managers').permissions).toEqual(['order--list', 'store--edit'])
+  })
+
+  test('a second person of every area of ordinary people: everything of the first one, another identity', () => {
+    const map = splitMap()
+    const personas = personaHelper.derive({
+      apps: map, tenancy: { operators: true, users: true },
+      audiences: { user: ['Buyers', 'Sellers'], dispatch: ['Drivers'] }, permissions: { user: ['order--list'], 'user/Sellers': ['store--edit'] },
+    })
+    const peers = personas.filter(persona => persona.peerOf != null)
+
+    // Areas of kind `user` alone, one per kind of user: no second administrator, operator, owner, guest or outsider.
+    expect(peers.map(persona => [persona.key, persona.peerOf])).toEqual([['user-buyers-2', 'user-buyers'], ['user-sellers-2', 'user-sellers']])
+    for (const peer of peers) {
+      const first = personaHelper.find(personas, peer.peerOf!)
+      expect(peer).toEqual({ ...first, key: `${first.key}-2`, label: `${first.label} — a second person`, peerOf: first.key })
+      expect(first).toMatchObject({ kind: ProjectArea.User, tenanted: true, organization: 'probe', signedIn: true })
+      expect(first.peerOf).toBeUndefined()
+      expect(probeHelper.profileIdOf(peer.key)).not.toBe(probeHelper.profileIdOf(first.key))
+    }
+    expect(personaHelper.find(personas, 'user-sellers-2').permissions).toEqual(['order--list', 'store--edit'])
+    // The other organization's member is taken from a first person, and is nobody's second.
+    expect(personaHelper.find(personas, 'other-org-member')).toMatchObject({ area: 'user', audience: 'Buyers' })
+    expect(personaHelper.find(personas, 'other-org-member').peerOf).toBeUndefined()
+  })
+
+  test('a second person never takes the key an area of the project has by itself', () => {
+    const map = appMapHelper.legacy()
+    const user = map.areas.find(area => area.key === ProjectArea.User)!
+    map.areas.push({ ...user, key: 'user-2', segment: 'user-2' })
+    map.apps[0]!.areas.push('user-2')
+    const personas = personaHelper.derive({ apps: map })
+
+    expect(personaHelper.find(personas, 'user-2')).toMatchObject({ area: 'user-2' })
+    expect(personaHelper.find(personas, 'user-2').peerOf).toBeUndefined()
+    expect(personas.filter(persona => persona.peerOf != null).map(persona => [persona.key, persona.peerOf, persona.area]))
+      .toEqual([['user-2-2', 'user', 'user'], ['user-2-2-2', 'user-2', 'user-2']])
   })
 
   test('a structure: its pairs only — the static site part gets no persona', () => {
@@ -84,7 +123,7 @@ describe('viable-test-kit — personas', () => {
     const personas = personaHelper.derive({ structure })
 
     expect(new Set(personas.map(persona => persona.app))).toEqual(new Set(['main', 'admin']))
-    expect(personas.map(persona => persona.key)).toEqual(['owner', 'user', 'admin', 'guest'])
+    expect(personas.map(persona => persona.key)).toEqual(['owner', 'user', 'admin', 'user-2', 'guest'])
     expect(personaHelper.find(personas, 'guest').path).toBe(appMapHelper.areaUrlOf(projectStructureHelper.appMapOf(structure), 'guest'))
   })
 

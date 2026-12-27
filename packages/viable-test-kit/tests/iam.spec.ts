@@ -10,7 +10,8 @@ import { EnvelopeKind, makeEnvelopeModel } from '@owlmeans/basic-envelope'
 import { contract, openProtocol, protocol, typed } from '@owlmeans/entrypoint'
 import { configureLog, logConfig } from '@owlmeans/log'
 import { route, RouteMethod } from '@owlmeans/route'
-import { ProjectArea, TestLevel } from '@owlmeans/viable-common'
+import { ProjectArea, TestLevel, appMapHelper } from '@owlmeans/viable-common'
+import type { AppMap } from '@owlmeans/viable-common'
 import type { TestKitEnv } from '../src/env/types.js'
 import { TestKitMisconfigured, TestKitUnavailable } from '../src/errors.js'
 import { TEST_IAM_ACCESS_ENV } from '../src/iam/consts.js'
@@ -18,7 +19,7 @@ import type { TestIamGrant, TestIamMember, TestIamOrganization, TestIamOrganizat
 import { makeTestKit } from '../src/kit.js'
 import type { TestKit } from '../src/kit/types.js'
 import { createRelayModel } from '../src/model/relay.js'
-import type { TestPersona } from '../src/personas/types.js'
+import type { PersonaSource, TestPersona } from '../src/personas/types.js'
 
 /**
  * `kit.iam.through(owner)` on a loopback harness: an app api with the OIDC relying party's `init` and `process` and the
@@ -317,9 +318,8 @@ describe('viable-test-kit — kit.iam.through(owner)', () => {
 
     await expect(people.grant('user', 'viable--admin')).rejects.toThrow(/platform's own permission/)
     await expect(people.revoke('user', 'viable--operator')).rejects.toBeInstanceOf(TestKitMisconfigured)
-    // The administrator's and the operators' markers are the platform's to give: refused before the app is asked, and
-    // the message names the persona a test wanted instead (SPEC-ACDFW admin.C3).
-    await expect(people.revoke('owner', 'project--admin')).rejects.toThrow(/no test grants or revokes it.*`other-org-member`: the owner of the other organization/s)
+    // The administrator's and the operators' markers are the platform's to give: refused before the app is asked.
+    await expect(people.revoke('owner', 'project--admin')).rejects.toThrow(/no test grants or revokes it/)
     await expect(people.grant('user', 'project--operator')).rejects.toBeInstanceOf(TestKitMisconfigured)
     await expect(people.grant('newbie', 'order--edit')).rejects.toThrow(/is not a member/)
     await expect(people.memberOf('ghost')).rejects.toThrow(/no sign-in identity for persona "ghost"/)
@@ -329,6 +329,37 @@ describe('viable-test-kit — kit.iam.through(owner)', () => {
     // The app decides what a person may change: a member who is no owner is refused by it.
     const asUser = kit.iam.through(await kit.api.signedIn('user'))
     await expect(asUser.grant('user', 'order--edit')).rejects.toThrow()
+    expect(state.grants).toHaveLength(0)
+  })
+
+  test('the refusal of a marker names the personas this project declares, and nobody else (SPEC-ACDFW admin.C3)', async () => {
+    reset()
+    const kit = kitOf({ identities: identitiesFile() })
+    const refusalOf = async (source: PersonaSource, permission = 'project--admin'): Promise<string> => {
+      kit.usePersonas(source)
+      const people = kit.iam.through(await kit.api.signedIn('owner'))
+
+      return await people.revoke('owner', permission).then(() => 'taken', (error: Error) => error.message)
+    }
+
+    // Organizations: the owner of the other one is the person who owns an organization and administers nothing.
+    expect(await refusalOf({ tenancy: { operators: false, users: true } }))
+      .toEndWith('a person WITHOUT it is another persona: `user`, `other-org-member` (the owner of the other organization, who is not an administrator), `user-2`')
+    // None: that person does not exist, and no author is sent to sign one in — whichever marker the test moves.
+    for (const permission of ['project--admin', 'project--operator']) {
+      expect(await refusalOf({}, permission)).toEndWith('a person WITHOUT it is another persona: `user`, `user-2`')
+    }
+    // Kinds of users of an area are named as they are declared.
+    expect(await refusalOf({ audiences: { user: ['Reader', 'Editor'] } })).toEndWith('is another persona: `user-reader`, `user-editor`, `user-reader-2`, `user-editor-2`')
+    // A project of administrators alone has nobody to name.
+    const legacy = appMapHelper.legacy()
+    const staff: AppMap = {
+      areas: legacy.areas.filter(area => area.kind !== ProjectArea.User),
+      apps: legacy.apps.map(each => ({ ...each, areas: each.areas.filter(area => area !== ProjectArea.User) })),
+    }
+    const alone = await refusalOf({ apps: staff })
+    expect(alone).toContain('and this project declares none')
+    expect(alone).not.toMatch(/`user`|other-org-member/)
     expect(state.grants).toHaveLength(0)
   })
 

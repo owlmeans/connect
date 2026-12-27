@@ -9,8 +9,8 @@ import { TestKitMisconfigured } from './errors.js'
 import { probeHelper } from './probe.js'
 import { PROBE_ENTITY_PREFIX, PROBE_OTHER_ENTITY } from './probe/consts.js'
 import {
-  GUEST_PERSONA, OTHER_ORG_PERSONA, OWNER_PERSONA, PERSONA_AUDIENCE_MAX, PERSONA_KEY_PATTERN, PERSONA_SOURCE_DIR,
-  PERSONA_SOURCE_FILE, PERSONA_TENANCY_ENV, PLATFORM_PERMISSION_PREFIX,
+  GUEST_PERSONA, OTHER_ORG_PERSONA, OWNER_PERSONA, PERSONA_AUDIENCE_MAX, PERSONA_KEY_PATTERN, PERSONA_PEER_KINDS,
+  PERSONA_PEER_LABEL, PERSONA_PEER_SUFFIX, PERSONA_SOURCE_DIR, PERSONA_SOURCE_FILE, PERSONA_TENANCY_ENV, PLATFORM_PERMISSION_PREFIX,
 } from './personas/consts.js'
 import type { PersonaHelper, PersonaSource, TestPersona } from './personas/types.js'
 
@@ -102,6 +102,14 @@ export const createPersonaHelper = (): PersonaHelper => {
       }))
     })
 
+    // Claimed after every area's own person: a second one never takes the key an area of the project has by itself.
+    const peers = areaPersonas.filter(first => PERSONA_PEER_KINDS.includes(first.kind)).map((first): TestPersona => ({
+      ...first,
+      key: claim(`${first.key}${PERSONA_PEER_SUFFIX}`),
+      label: `${first.label}${PERSONA_PEER_LABEL}`,
+      peerOf: first.key,
+    }))
+
     const fallback = located[0]
     if (fallback == null) return []
     const ownerHome = located.find(entry => entry.area.kind === ProjectArea.Admin) ?? signedIn[0] ?? fallback
@@ -120,7 +128,9 @@ export const createPersonaHelper = (): PersonaHelper => {
     const guest = persona(GUEST_PERSONA, 'Guest', guestHome.area, guestHome.app, {
       key: GUEST_PERSONA, signedIn: false,
     })
-    const all = [owner, ...areaPersonas, ...other, guest]
+    // The second people follow everybody who was there before them: the sign-in service names its people in this order,
+    // so the name a test already knows a person by stays that person's.
+    const all = [owner, ...areaPersonas, ...other, ...peers, guest]
     const malformed = all.find(entry => !PERSONA_KEY_PATTERN.test(entry.key))
     if (malformed != null) {
       throw new TestKitMisconfigured(`persona key "${malformed.key}" is not ${PERSONA_KEY_PATTERN.source}`)

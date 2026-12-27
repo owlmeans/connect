@@ -31,7 +31,9 @@ of the `TEST_ENV_TABLE` (`@owlmeans/viable-common`). This package is what those 
   delayed for `quietMs` (300 ms by default) and answers `{ completed, failed }` — the wait after a call
   whose work continues in the worker.
 - **`personas`** — derived from the app map, areas, tenancy and audiences: the owner, one per
-  signed-in area (or audience), `other-org-member` when an area is tenanted, the guest.
+  signed-in area (or audience), `other-org-member` when an area is tenanted, a second person of every
+  area of ordinary people (`user-2` beside `user`: the same area, permissions and organization, another
+  identity — for a rule between two ordinary people), the guest.
   `personaHelper.read(dir?, env?)` reads the tree's `tests/kit/personas.json` (and `IAM_TENANCY`) — the
   source a test stack seats its sign-in service's personas from, so a persona holds the grants the file
   declares; a platform permission (`viable--*`) is never read.

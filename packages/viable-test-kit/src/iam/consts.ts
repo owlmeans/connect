@@ -21,13 +21,19 @@ export const TEST_IAM_SEED_ALIASES = Object.freeze({
 export const TEST_IAM_AREA_MARKERS: readonly string[] = Object.freeze([ADMIN_PERMISSION, OPERATOR_PERMISSION])
 
 /**
- * What a test is told when it moves a marker: who holds it, and which persona is the person without it — the fix is
- * in the message, so the author's next attempt is the right persona and not a second dispute of the same test.
+ * What a test is told when it moves a marker: who gives it, and that the person without it is another persona. The kit
+ * then names the ones this project declares (`createTestIamKit`) — the fix is in the message, so the author's next
+ * attempt is the right persona and not a second dispute of the same test. No name stands here: a project without
+ * organizations has no person of another one, and the message sent its authors to sign one in.
  */
 export const TEST_IAM_MARKER_REFUSAL = 'is the marker the platform gives the application\'s administrators or operators: '
-  + 'no test grants or revokes it. `owner` and the area\'s own persona hold it from the start; a person WITHOUT it is '
-  + 'another persona — the area\'s own (`user`), or `other-org-member`: the owner of the other organization, who is not '
-  + 'an administrator'
+  + 'no test grants or revokes it. Its people hold it from the start; a person WITHOUT it is another persona'
+
+/** Follows the refusal where the project declares nobody without a marker. */
+export const TEST_IAM_NO_PLAIN_PERSONA = 'and this project declares none: its people are the ones `tests/kit/personas.json` gives'
+
+/** What the other organization's persona is, beside its key: the one owner of an organization who is no administrator. */
+export const TEST_IAM_OTHER_OWNER = 'the owner of the other organization, who is not an administrator'
 
 /**
  * The loopback address of the test stack's sign-in service a persona's access is changed at where nobody inside the

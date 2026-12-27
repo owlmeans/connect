@@ -243,7 +243,8 @@ alias (`TEST_IAM_SEED_ALIASES`: `api:iam:{mine,members,invite,grant,revoke,creat
   identity's `email` (any case) — only the stack's own personas are reached, never an invented account.
 - `grant`/`revoke` refuse a platform name (`viable--*`, `PLATFORM_PERMISSION_PREFIX`), an area marker
   (`project--admin`, `project--operator` — `TEST_IAM_AREA_MARKERS`: the platform gives them, the sign-in service
-  answers `runtime:not-grantable` for either; the refusal's message names the persona to use instead) and a persona
+  answers `runtime:not-grantable` for either; the refusal's message names the project's own personas without a marker,
+  as `personas.json` declares them, never one it does not have) and a persona
   that is not a member (`add` it first); the app's own refusal (a member who is no owner) is thrown as the call's error.
 - Where nobody of the product works in organizations (`api.iam.mine` answers no `tenanted`), or the persona's area has
   none where others have, rights are the platform's owner console's to give and the application's own handler is refused
@@ -380,14 +381,18 @@ host's own runs passed. A folder of either's own is the thing not to write again
 `personaHelper.derive(source?)` derives the project's personas from its app map (`apps`), else its
 structure, else the legacy map, with `tenancy`, area `audiences` and extra `permissions`. Order: the
 owner (`owner`); one per area that needs a sign-in, served by its home app (one per audience where
-the area has audiences); `other-org-member` (in `probe-other`) when an area is tenanted; the guest
-(`guest`, `signedIn: false`). In the stack's sign-in service every organization has an owner: `owner` owns `probe`,
+the area has audiences); `other-org-member` (in `probe-other`) when an area is tenanted; the SECOND person of every
+persona of an area of kind `user` — `<key>-2`, `peerOf` the first one's key; the guest
+(`guest`, `signedIn: false`). The second person has the first one's area, app, permissions and organization and an
+identity of its own (key, label, e-mail, name, profile): a rule between two ordinary people — one's records out of the
+other's sight, a claim refused to the other — is tested with those two, `user` and `user-2`. `owner` and the people of
+areas of kind `admin` and `operator` are staff, never "another ordinary person", and get no second person. In the stack's sign-in service every organization has an owner: `owner` owns `probe`,
 and `other-org-member`, alone in `probe-other`, owns that one (`iamMockSetupHelper.personasOf`) — signed in, it gives
 grants there and makes what only an owner may. `owner` is also the application's administrator (it holds
 `project--admin`); `other-org-member` holds no marker — the persona of "an organization's owner without administration
 access", never `owner` with the marker taken away. Guest areas and the static site part get none of their own. A
 `TestPersona` carries `key`, `label` (the IAM picker's button name), `app`, `area`, `kind`,
-`organization` and its `organizationKey`, `tenanted`, `permissions` (the area's marker plus extras),
+`organization` and its `organizationKey`, `tenanted`, `permissions` (the area's marker plus extras), `peerOf`,
 `signedIn` and `path`; it
 is the platform IAM mock's persona source (`IamMockPersonaSource`) as it is.
 
@@ -395,9 +400,10 @@ is the platform IAM mock's persona source (`IamMockPersonaSource`) as it is.
 (relative to the cwd — the tree's root in a run) parsed as `parse` reads it, every `viable--*` name dropped, and — when
 the file names no tenancy — `IAM_TENANCY`'s (`users`, `operators`). No file → `{}` plus that tenancy; an unreadable
 or malformed file → `TestKitMisconfigured`. The template's `tests/kit/personas.ts` reads exactly this. The publisher
-derives the stack mock's personas and probe identities from `{ ...read(<tree>/tests/kit, {}), apps?, tenancy? }` (the
-stack's app map and tenancy where it has them), so a browser persona holds its `personas.json` grants and an audience
-persona gets an identity; a tree without the file (or with an unreadable one) derives as before.
+derives the stack mock's personas and probe identities from `read(<tree>/tests/kit, {})` alone, and runs the stack's
+servers with that tenancy: the people the file declares are exactly the ones that sign in, a browser persona holds its
+`personas.json` grants and an audience persona gets an identity. Only a tree without the file (or with an unreadable
+one) derives from the slot's own app map and tenancy.
 
 ## browser
 
@@ -497,5 +503,5 @@ test case to the acceptance criteria it proves; `tagged(title, refs)` takes `<ca
   `.or()` around it; a test about the consent itself opts out (`consent: 'ignore'`) and decides it.
 - Reset the scratch schema in the test that needs a clean slate; never point `VIABLE_TEST_DB_SCHEMA`
   at a schema outside `test_*`. A signed-in session (`kit.api.signedIn`, a browser's) opens after the reset.
-- Name every test that proves a criterion with `kit.criteria.name`; an untagged test proves nothing to
-  the report.
+- Name every test that proves a criterion with `kit.criteria.name`; an untagged test proves no criterion to
+  the report. It still fails its run: a flow's API test with no criterion to tag is that flow's alarm.

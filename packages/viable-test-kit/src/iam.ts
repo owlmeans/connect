@@ -5,13 +5,14 @@ import { testIdentitiesHelper } from './browser/identities.js'
 import { testEnvHelper } from './env.js'
 import { TestKitMisconfigured, TestKitUnavailable } from './errors.js'
 import {
-  TEST_IAM_ACCESS_ENV, TEST_IAM_AREA_MARKERS, TEST_IAM_MARKER_REFUSAL, TEST_IAM_OWNER_PERSONA, TEST_IAM_SEED_ALIASES,
+  TEST_IAM_ACCESS_ENV, TEST_IAM_AREA_MARKERS, TEST_IAM_MARKER_REFUSAL, TEST_IAM_NO_PLAIN_PERSONA, TEST_IAM_OTHER_OWNER, TEST_IAM_OWNER_PERSONA,
+  TEST_IAM_SEED_ALIASES,
 } from './iam/consts.js'
 import type {
   TestIamAccessAnswer, TestIamAccessChange, TestIamGrant, TestIamKit, TestIamKitOptions, TestIamMember, TestIamMemberList, TestIamOrganization,
   TestIamOrganizationList, TestIamProtocols, TestIamSurface,
 } from './iam/types.js'
-import { PLATFORM_PERMISSION_PREFIX } from './personas/consts.js'
+import { OTHER_ORG_PERSONA, PLATFORM_PERMISSION_PREFIX } from './personas/consts.js'
 import type { TestPersona } from './personas/types.js'
 
 /**
@@ -104,11 +105,20 @@ export const createTestIamKit = (opts: TestIamKitOptions): TestIamKit => {
       return found
     }
 
+    /** The project's own signed-in people who hold no marker — the only ones a refusal may send an author to. */
+    const plainPeople = (): string => {
+      const named = opts.personas()
+        .filter(each => each.signedIn && !each.permissions.some(name => TEST_IAM_AREA_MARKERS.includes(name)))
+        .map(each => each.key === OTHER_ORG_PERSONA ? `\`${each.key}\` (${TEST_IAM_OTHER_OWNER})` : `\`${each.key}\``)
+
+      return named.length > 0 ? `: ${named.join(', ')}` : `, ${TEST_IAM_NO_PLAIN_PERSONA}`
+    }
+
     const admitted = (permission: string): void => {
       if (permission.startsWith(PLATFORM_PERMISSION_PREFIX)) {
         throw new TestKitMisconfigured(`"${permission}" is the platform's own permission: no test grants or revokes it`)
       }
-      if (TEST_IAM_AREA_MARKERS.includes(permission)) throw new TestKitMisconfigured(`"${permission}" ${TEST_IAM_MARKER_REFUSAL}`)
+      if (TEST_IAM_AREA_MARKERS.includes(permission)) throw new TestKitMisconfigured(`"${permission}" ${TEST_IAM_MARKER_REFUSAL}${plainPeople()}`)
     }
 
     /**
