@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomInt } from 'node:crypto'
 import { BotChatKind, BotUnsupportedAction, type BotSimulateInput } from '@owlmeans/bot'
 import type { BotFetch, BotFetchInit, BotMockCall, BotNativeInbound, BotPlatformConnection } from '@owlmeans/server-bot'
 import {
-  SLACK_MOCK_CHANNEL_ID, SLACK_MOCK_EVENT_ID_ALPHABET, SLACK_MOCK_EVENT_ID_LENGTH, SLACK_MOCK_MEMBER_ID,
+  SLACK_MOCK_REFUSED, SLACK_MOCK_CHANNEL_ID, SLACK_MOCK_EVENT_ID_ALPHABET, SLACK_MOCK_EVENT_ID_LENGTH, SLACK_MOCK_MEMBER_ID,
   SLACK_MOCK_OTHER_ID, SLACK_MOCK_TEAM_NAME, SLACK_MOCK_VERIFICATION_TOKEN, SLACK_SIGNATURE_HEADER, SLACK_TEXT_MAX, SLACK_TIMESTAMP_HEADER,
 } from './consts.js'
 import { slackSignatureHelper } from './signature.js'
@@ -96,6 +96,10 @@ export const makeSlackMock = (): SlackMock => {
     const auth: 'bot' | 'user' | 'none' = userToken !== '' && bearer === userToken ? 'user' : bearer !== '' ? 'bot' : 'none'
     const state = stateOf(connection.id)
     state.calls.push({ method, params, at: new Date().toISOString(), auth })
+    const token = auth === 'user' ? userToken : connection.credentials.botToken ?? ''
+    if (token.includes(SLACK_MOCK_REFUSED)) {
+      return refuse('invalid_auth')
+    }
     const fake = identityOf(connection.id)
 
     switch (method) {

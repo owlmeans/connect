@@ -124,3 +124,6 @@ export const TELEGRAM_DESCRIPTOR: BotPlatformDescriptor = Object.freeze({
   docs: 'https://core.telegram.org/bots/tutorial#obtain-your-bot-token',
   hint: TELEGRAM_HINT,
 }) as BotPlatformDescriptor
+
+/** A mock connection with this word in a credential is refused as the real service refuses a revoked token: what a test of a failed verification connects with. */
+export const TELEGRAM_MOCK_REFUSED = 'refused'

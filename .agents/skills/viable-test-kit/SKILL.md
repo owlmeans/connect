@@ -468,6 +468,8 @@ returns at once — and leaves a page that never settles as it is.
   closed with the test. `capture(session, name)` records one session on demand. In `network.json` a refused call (an
   `xhr` or `fetch`, 4xx or 5xx) carries `answer`: why the application refused it, in one line — an OwlMeans error's
   message without its stack, else the body's head (`TEST_ANSWER_CHARS`, 300).
+- A session the test closes itself (a helper's, in a `finally`) leaves its page's tree as it last was, headed as closed; a page the
+  app drew nothing on is written as `# blank: …`, never left out; a page nobody opened has none.
 - The accessibility tree (`aria.yaml`, kind `aria`) is the topmost open dialog's when one is visible, else the
   page's `body` — Playwright's `ariaSnapshot`, headed `# the open dialog|the page at <origin+path>` (no query),
   cut at a line past `TEST_ARIA_CHARS` (20 000); a page that gives no tree within `TEST_ARIA_TIMEOUT_MS` leaves none.
@@ -485,6 +487,9 @@ The artifacts sidecar is `artifacts.json` in `VIABLE_TEST_ARTIFACTS`:
 `kit.bot.through(client, protocols)` drives one app's bot surface on the mock transport: `connect`,
 `simulate(connection, input)`, `activity`, `waitForActivity(match, { timeoutMs?, intervalMs? })`.
 `kit.bot.mock(plugins)` is `server-bot`'s mock transport for a handler driven in process.
+A connection whose token holds the word `refused` (Slack's `botToken` or `userToken`, WhatsApp's `accessToken`, the others'
+`token`) is refused by every platform's mock as the service refuses it (`bot:credentials-rejected`): connect with
+`refused-token`, in the kit or in the screen's own field, to prove a failed verification.
 
 `kit.criteria.name(title, card, criteria)` → `<title> [AC:<card>/<criterion>]…`, the one link from a
 test case to the acceptance criteria it proves; `tagged(title, refs)` takes `<card>/<criterion>` refs;

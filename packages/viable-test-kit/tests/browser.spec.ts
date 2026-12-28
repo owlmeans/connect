@@ -630,6 +630,53 @@ describe('viable-test-kit — a failing test with more than one session', () => 
   }, 60_000)
 })
 
+describe('viable-test-kit — a test that fails in a session it closes itself', () => {
+  test('its evidence shows the page that session was on, and says a page the app drew nothing on is blank', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'viable-test-kit-closed-'))
+    const spec = join(root, 'closed.test.ts')
+    writeFileSync(spec, `
+      import { createTestBrowserKit } from ${JSON.stringify(join(import.meta.dir, '../src/browser.ts'))}
+      const browser = createTestBrowserKit({
+        apps: () => [{ name: 'main', webUrl: ${JSON.stringify(webOrigin)}, apiUrl: ${JSON.stringify(`${webOrigin}/api`)} }],
+        personas: () => [], artifacts: ${JSON.stringify(join(root, 'artifacts'))},
+        chromiumArgs: ['--disable-dev-shm-usage', '--disable-gpu'],
+      })
+      browser.test('the desk prepares the request', async () => {
+        const helper = await browser.open()
+        try {
+          await helper.goto('/opener')
+          throw new Error('the request cannot be prepared')
+        } finally { await helper.close() }
+      })
+      browser.test('the desk sees the request', async session => {
+        await session.goto('/opener')
+        await session.page.evaluate(() => { document.body.innerHTML = '' })
+        throw new Error('the request is not there')
+      })
+    `)
+    try {
+      const child = Bun.spawn(['bun', 'test', spec], { cwd: join(import.meta.dir, '..'), stdout: 'pipe', stderr: 'pipe' })
+      expect(await child.exited).toBe(1)
+      const sidecar = JSON.parse(readFileSync(join(root, 'artifacts', TEST_ARTIFACTS_SIDECAR), 'utf8')) as TestArtifactsSidecar
+      const treeOf = (name: string): string => {
+        const { path } = sidecar.artifacts.find(artifact => artifact.kind === 'aria' && artifact.name === name)!
+        const local = join(import.meta.dir, '..', path)
+
+        return readFileSync(existsSync(local) ? local : path, 'utf8')
+      }
+
+      // The test's own page was never opened: only the helper's tells where it stopped.
+      const helper = treeOf('the desk prepares the request')
+      expect(helper.match(/^# the page at .*$/gm)).toHaveLength(1)
+      expect(helper).toContain('/opener (as it was when the test closed its session')
+      expect(helper).toContain('button "Open"')
+      expect(treeOf('the desk sees the request')).toBe(`# the page at ${webOrigin}/opener\n# blank: nothing is drawn on it\n`)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }, 60_000)
+})
+
 describe('viable-test-kit — artifacts without a browser', () => {
   test('a blank VIABLE_TEST_ARTIFACTS is unset: artifacts go to the default folder, never the project root', async () => {
     const root = mkdtempSync(join(tmpdir(), 'viable-test-kit-blank-artifacts-'))

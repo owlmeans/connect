@@ -9,6 +9,7 @@ import type { TestArtifact, TestStackApp } from '@owlmeans/viable-common'
 import { makeArtifactWriter } from './browser/artifacts.js'
 import { callerHelper } from './browser/caller.js'
 import {
+  TEST_ARIA_CHARS,
   DISPATCHER_SEGMENT, HEADER_SIGN_IN_SELECTOR, LOGIN_METHOD_SELECTOR, LOGIN_TERMS_SELECTOR, MARKETING_CONSENT_SELECTOR,
   PANEL_LOADING_SELECTOR, REQUIRE_AUTH_SELECTOR, TEST_ANSWER_CHARS, TEST_ANSWER_FIELDS, TEST_ARTIFACTS_DEFAULT_DIR, TEST_BROWSER_LOCALE, TEST_BROWSER_TEST_TIMEOUT_MS,
   TEST_BROWSER_TIMEZONE, TEST_BROWSER_VIEWPORT, TEST_CONSENT_TIMEOUT_MS, TEST_CONSOLE_LIMIT, TEST_HEADER_SIGN_IN_TIMEOUT_MS,
@@ -17,6 +18,7 @@ import {
 import { makeRecordDialogHelper } from './browser/dialog.js'
 import { testIdentitiesHelper } from './browser/identities.js'
 import { navigationHelper } from './browser/navigation.js'
+import { pageTreeHelper } from './browser/page-tree.js'
 import type {
   TestBrowserKit, TestBrowserKitOptions, TestBrowserSession, TestConsentMode, TestConsoleEntry, TestIdentity,
   TestNetworkEntry,
@@ -113,6 +115,7 @@ export const createTestBrowserKit = (opts: TestBrowserKitOptions): TestBrowserKi
     })
     context.on('page', capture.attach)
     let closed = false
+    let last: string | null = null
     const session: TestBrowserSession = {
       page,
       context,
@@ -125,9 +128,11 @@ export const createTestBrowserKit = (opts: TestBrowserKitOptions): TestBrowserKi
         const type = response?.headers()['content-type']
         if (type == null || type.includes('html')) await decideConsent(page, TEST_CONSENT_TIMEOUT_MS, gotoOpts.consent)
       },
+      last: () => last,
       close: async () => {
         if (closed) return
         closed = true
+        if (running?.includes(session) === true) last = await pageTreeHelper.of(page, TEST_ARIA_CHARS, { closing: true })
         context.off('page', capture.attach)
         capture.detach()
         await context.close().catch(() => undefined)

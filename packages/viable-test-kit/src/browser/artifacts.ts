@@ -3,10 +3,10 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import type { TestArtifact } from '@owlmeans/viable-common'
 import {
-  TEST_ARIA_CHARS, TEST_ARIA_DIALOG_SELECTOR, TEST_ARIA_FILE, TEST_ARIA_TIMEOUT_MS, TEST_ARTIFACTS_SIDECAR,
-  TEST_ARTIFACTS_SIDECAR_VERSION, TEST_NAVIGATION_FILE,
+  TEST_ARIA_CHARS, TEST_ARIA_FILE, TEST_ARTIFACTS_SIDECAR, TEST_ARTIFACTS_SIDECAR_VERSION, TEST_NAVIGATION_FILE,
 } from './consts.js'
-import type { TestArtifactsEntry, TestArtifactsSidecar, TestBrowserSession } from './types.js'
+import { pageTreeHelper } from './page-tree.js'
+import type { TestArtifactsEntry, TestArtifactsSidecar } from './types.js'
 import type { ArtifactWriter } from './types.local.js'
 
 /** Writes failed cases' artifacts under `dir` and records each in `dir/artifacts.json`. */
@@ -41,27 +41,6 @@ export const makeArtifactWriter = (dir: string): ArtifactWriter => {
     await rename(temp, path)
   }
 
-  /**
-   * The page's accessibility tree at the failure — the topmost open dialog's when one is open, else the page's —
-   * so a reader without the screenshot sees what each control is called and how rows are grouped.
-   */
-  const treeOf = async (page: TestBrowserSession['page'], limit: number): Promise<string | null> => {
-    const dialog = page.locator(TEST_ARIA_DIALOG_SELECTOR).last()
-    const inDialog = await dialog.isVisible().catch(() => false)
-    const tree = await (inDialog ? dialog : page.locator('body')).ariaSnapshot({ timeout: TEST_ARIA_TIMEOUT_MS }).catch(() => null)
-    if (tree == null || tree.trim() === '') return null
-    let where = page.url()
-    try {
-      const url = new URL(where)
-      where = `${url.origin}${url.pathname}`
-    } catch {
-      // Kept as the page gives it.
-    }
-    const body = tree.length > limit ? `${tree.slice(0, Math.max(tree.lastIndexOf('\n', limit), 0))}\n# …cut` : tree
-
-    return `# ${inDialog ? 'the open dialog' : 'the page'} at ${where}\n${body}\n`
-  }
-
   /** The entries of every session, in time order. */
   const merged = <Entry extends { at: string }>(lists: Entry[][]): Entry[] =>
     lists.length === 1 ? lists[0]! : lists.flat().sort((left, right) => left.at.localeCompare(right.at))
@@ -70,19 +49,21 @@ export const makeArtifactWriter = (dir: string): ArtifactWriter => {
     const caseDir = join(root, slugOf(name))
     await mkdir(caseDir, { recursive: true })
     const artifacts: TestArtifact[] = []
-    const open = sessions.filter(session => !session.page.isClosed())
-    if (open.length > 0) {
+    const open = sessions.find(session => !session.page.isClosed())
+    if (open != null) {
       const screenshot = join(caseDir, 'screenshot.png')
-      const saved = await open[0]!.page.screenshot({ path: screenshot, fullPage: true }).then(() => true, () => false)
+      const saved = await open.page.screenshot({ path: screenshot, fullPage: true }).then(() => true, () => false)
       if (saved) artifacts.push({ kind: 'screenshot', path: shown(screenshot) })
-      // The pages share the bound, so a long one never leaves the next out.
-      const limit = Math.floor(TEST_ARIA_CHARS / open.length)
-      const trees = (await Promise.all(open.map(async session => await treeOf(session.page, limit)))).filter(tree => tree != null)
-      if (trees.length > 0) {
-        const ariaPath = join(caseDir, TEST_ARIA_FILE)
-        await writeFile(ariaPath, trees.join('\n'))
-        artifacts.push({ kind: 'aria', path: shown(ariaPath) })
-      }
+    }
+    // A page the test closed itself is shown as it last was; the pages share the bound, so a long one never leaves the next out.
+    const pages = sessions.filter(session => !session.page.isClosed() || session.last?.() != null)
+    const limit = Math.floor(TEST_ARIA_CHARS / Math.max(pages.length, 1))
+    const trees = (await Promise.all(pages.map(async session => session.page.isClosed()
+      ? pageTreeHelper.cut(session.last!()!, limit) : await pageTreeHelper.of(session.page, limit)))).filter(tree => tree != null)
+    if (trees.length > 0) {
+      const ariaPath = join(caseDir, TEST_ARIA_FILE)
+      await writeFile(ariaPath, trees.join('\n'))
+      artifacts.push({ kind: 'aria', path: shown(ariaPath) })
     }
     const consolePath = join(caseDir, 'console.json')
     await writeFile(consolePath, JSON.stringify(merged(sessions.map(session => session.console())), null, 2))

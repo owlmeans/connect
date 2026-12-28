@@ -3,6 +3,7 @@ import type { BotSimulateInput } from '@owlmeans/bot'
 import type { BotHookRequest } from '@owlmeans/server-bot'
 import type { BotFetch, BotFetchInit, BotMockCall, BotNativeInbound, BotPlatformConnection } from '@owlmeans/server-bot'
 import {
+  WHATSAPP_MOCK_REFUSED,
   WHATSAPP_HUB_MODE, WHATSAPP_MESSAGES_FIELD, WHATSAPP_MESSAGING_PRODUCT, WHATSAPP_MOCK_BUSINESS_NAME,
   WHATSAPP_MOCK_ID_BYTES, WHATSAPP_MOCK_NUMBER_PREFIX, WHATSAPP_MOCK_PHONE_ID_BASE, WHATSAPP_MOCK_SENDER_ID,
   WHATSAPP_MOCK_SENDER_NAME, WHATSAPP_SIGNATURE_HEADER, WHATSAPP_TEXT_MAX, WHATSAPP_WEBHOOK_OBJECT,
@@ -154,6 +155,10 @@ export const makeWhatsAppMock = (): WhatsAppMock => {
     const method = (init?.method ?? 'GET').toUpperCase()
     const state = stateOf(connection.id)
     const number = phoneNumberIdOf(connection)
+    if ((connection.credentials.accessToken ?? '').includes(WHATSAPP_MOCK_REFUSED)) {
+      state.calls.push({ method: 'refused', params: {}, at: new Date().toISOString() })
+      return refuse('Error validating access token: Session has expired', 190)
+    }
 
     if (method === 'GET' && node != null && edge == null) {
       state.calls.push({ method: 'phone-number', params: Object.fromEntries(parsed.searchParams), at: new Date().toISOString() })

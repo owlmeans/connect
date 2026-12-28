@@ -204,3 +204,6 @@ export const WHATSAPP_DESCRIPTOR: BotPlatformDescriptor = Object.freeze({
   docs: 'https://developers.facebook.com/docs/whatsapp/cloud-api/get-started',
   hint: WHATSAPP_HINT,
 }) as BotPlatformDescriptor
+
+/** A mock connection with this word in a credential is refused as the real service refuses an expired access token: what a test of a failed verification connects with. */
+export const WHATSAPP_MOCK_REFUSED = 'refused'

@@ -55,6 +55,11 @@ export interface TestBrowserSession {
    * `TEST_CONSENT_TIMEOUT_MS`.
    */
   goto: (path?: string, opts?: TestGotoOptions) => Promise<void>
+  /**
+   * The accessibility tree of its page as the test left it when it closed the session itself; `null` while it is open. A
+   * body that fails in a helper's session closes it in a `finally`, and the page it failed on would be gone.
+   */
+  last?: () => string | null
   /** Close its context; idempotent. */
   close: () => Promise<void>
 }

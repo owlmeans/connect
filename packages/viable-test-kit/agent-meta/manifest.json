@@ -2,8 +2,8 @@
   "schemaVersion": 3,
   "package": "@owlmeans/viable-test-kit",
   "version": "0.2.9-rc.26",
-  "generatedAt": "2026-12-27T17:37:49.618Z",
-  "canonicalRepo": "https://github.com/owlmeans/common",
+  "generatedAt": "2026-12-28T11:05:12.380Z",
+  "canonicalRepo": "https://github.com/owlmeans/connect",
   "entries": [
     {
       "kind": "skill",

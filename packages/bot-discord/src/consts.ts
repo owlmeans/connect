@@ -254,3 +254,6 @@ export const DISCORD_DESCRIPTOR: BotPlatformDescriptor = Object.freeze({
   hint: DISCORD_HINT,
   link: DISCORD_INVITE_LINK,
 }) as BotPlatformDescriptor
+
+/** A mock connection with this word in a credential is refused as the real service refuses an unknown token: what a test of a failed verification connects with. */
+export const DISCORD_MOCK_REFUSED = 'refused'

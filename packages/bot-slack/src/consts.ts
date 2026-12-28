@@ -229,3 +229,6 @@ export const SLACK_DESCRIPTOR: BotPlatformDescriptor = Object.freeze({
   docs: 'https://api.slack.com/apis/events-api',
   hint: SLACK_HINT,
 }) as BotPlatformDescriptor
+
+/** A mock connection with this word in a credential is refused as the real service refuses an unknown token: what a test of a failed verification connects with. */
+export const SLACK_MOCK_REFUSED = 'refused'

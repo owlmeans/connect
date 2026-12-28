@@ -2,7 +2,7 @@ import { createHash, randomInt } from 'node:crypto'
 import { BotChatKind, type BotSimulateInput } from '@owlmeans/bot'
 import type { BotFetch, BotFetchInit, BotMockCall, BotNativeInbound, BotPlatformConnection } from '@owlmeans/server-bot'
 import {
-  TELEGRAM_ID_MAX, TELEGRAM_MOCK_GROUP_ID, TELEGRAM_MOCK_GROUP_TITLE, TELEGRAM_MOCK_ID_HEADROOM,
+  TELEGRAM_ID_MAX, TELEGRAM_MOCK_GROUP_ID, TELEGRAM_MOCK_GROUP_TITLE, TELEGRAM_MOCK_ID_HEADROOM, TELEGRAM_MOCK_REFUSED,
   TELEGRAM_MOCK_SENDER_ID, TELEGRAM_MOCK_SENDER_NAME, TELEGRAM_SECRET_HEADER, TELEGRAM_TEXT_MAX,
 } from './consts.js'
 import type {
@@ -137,6 +137,9 @@ export const makeTelegramMock = (): TelegramMock => {
     }
     const state = stateOf(connection.id)
     state.calls.push({ method, params, at: new Date().toISOString() })
+    if ((connection.credentials.token ?? '').includes(TELEGRAM_MOCK_REFUSED)) {
+      return answer({ ok: false, error_code: 401, description: 'Unauthorized' })
+    }
     const bot = botUserOf(connection)
 
     switch (method) {

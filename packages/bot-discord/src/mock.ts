@@ -2,7 +2,7 @@ import { createHash, randomInt, randomUUID } from 'node:crypto'
 import { BotChatKind, type BotSimulateInput } from '@owlmeans/bot'
 import type { BotFetch, BotFetchInit, BotMockCall, BotNativeInbound, BotPlatformConnection } from '@owlmeans/server-bot'
 import {
-  DISCORD_EPOCH, DISCORD_MESSAGE_DEFAULT, DISCORD_MESSAGE_REPLY, DISCORD_MOCK_CHANNEL_ID, DISCORD_MOCK_GATEWAY_URL,
+  DISCORD_MOCK_REFUSED, DISCORD_EPOCH, DISCORD_MESSAGE_DEFAULT, DISCORD_MESSAGE_REPLY, DISCORD_MOCK_CHANNEL_ID, DISCORD_MOCK_GATEWAY_URL,
   DISCORD_MOCK_GUILD_ID, DISCORD_MOCK_HEARTBEAT_MS, DISCORD_MOCK_OTHER_ID, DISCORD_MOCK_RESUME_URL,
   DISCORD_MOCK_SENDER_ID, DISCORD_MOCK_SENDER_NAME, DISCORD_MOCK_SENDER_USERNAME,
   DISCORD_SNOWFLAKE_LOW_BITS, DISCORD_SOCKET_CLOSED, DISCORD_SOCKET_CLOSING, DISCORD_SOCKET_CONNECTING, DISCORD_SOCKET_OPEN,
@@ -204,6 +204,9 @@ export const makeDiscordMock = (): DiscordMock => {
     const params = { ...route.params, ...body }
     const state = stateOf(connection.id)
     state.calls.push({ method: route.name, params, at: new Date().toISOString() })
+    if ((connection.credentials.token ?? '').includes(DISCORD_MOCK_REFUSED)) {
+      return refuse(401, { code: 0, message: '401: Unauthorized' })
+    }
 
     switch (route.name) {
       case 'getCurrentUser':
