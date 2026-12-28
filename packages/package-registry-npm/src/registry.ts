@@ -243,6 +243,6 @@ export const createNpmRegistry = (options: NpmRegistryOptions = {}): NpmRegistry
 
   return {
     id: NPM_REGISTRY, manifest, downloads, neighbours, repositoryManifest, search, versions: releases.versions, advisories,
-    tarball: releases.tarball, trustedInstallScripts: Object.freeze([...options.trustedInstallScripts ?? BUN_DEFAULT_TRUSTED_DEPENDENCIES]),
+    tarball: releases.tarball, relations: releases.relations, trustedInstallScripts: Object.freeze([...options.trustedInstallScripts ?? BUN_DEFAULT_TRUSTED_DEPENDENCIES]),
   }
 }

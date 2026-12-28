@@ -120,7 +120,10 @@ PACKUMENTS['acme-releases'] = {
   versions: {
     '1.0.0': releaseVersion('1.0.0', { scripts: { postinstall: 'node setup.js' } }),
     '1.0.1': releaseVersion('1.0.1', { deprecated: 'use 1.1.0' }),
-    '1.1.0': releaseVersion('1.1.0'),
+    '1.1.0': releaseVersion('1.1.0', {
+      dependencies: { 'acme-core': '^1.0.0', 'acme-releases-linux-x64-gnu': '1.1.0' },
+      optionalDependencies: { 'acme-releases-linux-x64-gnu': '1.1.0', 'acme-releases-linux-x64-musl': '1.1.0' },
+    }),
     '1.2.0': releaseVersion('1.2.0', { dist: { tarball: 'https://elsewhere.example/acme-releases-1.2.0.tgz', integrity: sri(TARBALL) } }),
     '1.3.0': releaseVersion('1.3.0', { dist: { tarball: '{base}/registry/acme-releases/-/acme-releases-1.3.0.tgz', integrity: 'sha512-AAAA' } }),
     '1.4.0': releaseVersion('1.4.0', { dist: { tarball: '{base}/registry/acme-releases/-/acme-releases-1.4.0.tgz', shasum: 'x' } }),

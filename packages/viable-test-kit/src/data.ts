@@ -3,7 +3,8 @@ import type { Pool, PoolClient } from 'pg'
 import { logger } from '@owlmeans/log'
 import { TestEnv } from '@owlmeans/viable-common'
 import {
-  TEST_AUTH_TABLES, TEST_DATA_POOL_SIZE, TEST_DATABASE_URL_ENV, TEST_MIGRATIONS_TABLE, TEST_SCHEMA_PREFIX,
+  TEST_AUTH_TABLES, TEST_DATA_POOL_SIZE, TEST_DATABASE_URL_ENV, TEST_DEADLOCK_CODE, TEST_MIGRATIONS_TABLE, TEST_RESET_RETRIES,
+  TEST_RESET_RETRY_MS, TEST_SCHEMA_PREFIX,
 } from './data/consts.js'
 import type { TestDataKit, TestDataOptions, TestQueryResult, TestSeedHook } from './data/types.js'
 import { TestKitMisconfigured } from './errors.js'
@@ -64,13 +65,33 @@ export const createTestDataKit = (opts: TestDataOptions = {}): TestDataKit => {
     return result.rows.map(row => row.tablename)
   }
 
+  /**
+   * A reset's truncate takes every table at once, under a stack that is still running: a request of the test before, or
+   * a job of the worker, may hold one of them and wait for another. The server then ends one of the two for a deadlock —
+   * this statement as readily as the app's — and the whole test failed on "deadlock detected" (SPEC-DYK6A admin.C6).
+   * Ended so, nothing was emptied: it is run again, a little later each time.
+   */
+  const truncate = async (client: PoolClient, sql: string): Promise<void> => {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await client.query(sql)
+
+        return
+      } catch (error) {
+        if ((error as { code?: unknown } | null)?.code !== TEST_DEADLOCK_CODE || attempt >= TEST_RESET_RETRIES) throw error
+        log.debug('A reset met a deadlock with the running stack: truncating again', { attempt: attempt + 1 })
+        await new Promise(resolve => { setTimeout(resolve, TEST_RESET_RETRY_MS * (attempt + 1)) })
+      }
+    }
+  }
+
   const reset: TestDataKit['reset'] = async () => {
     const kept = new Set([TEST_MIGRATIONS_TABLE, ...TEST_AUTH_TABLES, ...(opts.keep ?? [])])
     const emptied = (await tables()).filter(table => !kept.has(table))
 
     return await inSchema(async (client, schema) => {
       if (emptied.length > 0) {
-        await client.query(`TRUNCATE TABLE ${emptied.map(table => `${ident(schema)}.${ident(table)}`).join(', ')} RESTART IDENTITY CASCADE`)
+        await truncate(client, `TRUNCATE TABLE ${emptied.map(table => `${ident(schema)}.${ident(table)}`).join(', ')} RESTART IDENTITY CASCADE`)
       }
       for (const hook of hooks) {
         await hook({ schema, query: async (sql, params) => await run(client, sql, params) })

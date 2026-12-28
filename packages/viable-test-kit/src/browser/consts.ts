@@ -38,6 +38,15 @@ export const LOGIN_TERMS_SELECTOR = TEST_LOGIN_TERMS_SELECTOR
 /** The signed-in gate's wrapper while it checks or leaves (`<SignedInArea>` / `RequireAuth`). */
 export const REQUIRE_AUTH_SELECTOR = TEST_REQUIRE_AUTH_SELECTOR
 
+/**
+ * The header's "Sign in" of a page that shows itself signed out (the template's `HeaderActions`): the link among the
+ * header's actions — "Log out" is a button — whatever language it is labelled in.
+ */
+export const HEADER_SIGN_IN_SELECTOR = 'a[data-header-action]'
+
+/** How long an open page may take to show its header's "Sign in": the header waits for the session's answer. */
+export const TEST_HEADER_SIGN_IN_TIMEOUT_MS = 10_000
+
 /** The panel's loading state. */
 export const PANEL_LOADING_SELECTOR = '[data-panel-loading]'
 
@@ -74,6 +83,12 @@ export const TEST_CONSOLE_LIMIT = 500
 
 /** The most network lines a test page (and its tabs) keeps. */
 export const TEST_NETWORK_LIMIT = 1000
+
+/** The most characters kept of what a refused call answered. */
+export const TEST_ANSWER_CHARS = 300
+
+/** What parts the fields of an error an OwlMeans server answers with: its type, its message, a stack, an incident id. */
+export const TEST_ANSWER_FIELDS = '|||'
 
 /** Where artifacts go when `VIABLE_TEST_ARTIFACTS` is unset, relative to the cwd. */
 export const TEST_ARTIFACTS_DEFAULT_DIR = '.viable/artifacts'

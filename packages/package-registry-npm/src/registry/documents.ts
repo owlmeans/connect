@@ -50,7 +50,8 @@ export const createNpmDocuments = (options: NpmDocumentsOptions): NpmDocuments =
   )
 
   const version: NpmDocuments['version'] = async (name, wanted) => {
-    const known = recall(name)?.versions?.[wanted]
+    const held = recall(name)
+    const known = held?.versions?.[held['dist-tags']?.[wanted] ?? wanted]
     if (known != null) {
       return known
     }

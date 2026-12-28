@@ -75,7 +75,7 @@ registry's list.
 
 | Export | Purpose |
 |---|---|
-| `createNpmRegistry(options?)` | An `NpmRegistry` (`PackageRegistry`, id `'npm'`): `manifest`, `downloads`, `neighbours`, `repositoryManifest`, `search`, `versions`, `advisories`, `tarball`, `trustedInstallScripts`. |
+| `createNpmRegistry(options?)` | An `NpmRegistry` (`PackageRegistry`, id `'npm'`): `manifest`, `downloads`, `neighbours`, `repositoryManifest`, `search`, `versions`, `advisories`, `tarball`, `relations`, `trustedInstallScripts`. |
 | `appendNpmRegistry(ctx, options?)` | Register an npm inspector in the context's package inspector host under `NPM_REGISTRY`. |
 | `createRepositoryLocator(hosts?)` · `repositoryLocator` | `locate(url, directory?)` → `RepositoryLocation \| null`, `webOf(location)`, `rawUrlOf(location, file)`, `docsPages(repository)` (raw docs/examples index pages). |
 | `NPM_SEARCH_*`, `NPM_ADVISORIES_*`, `NPM_MALICIOUS_CWE`, `NPM_MAX_VERSIONS_BYTES`, `NPM_ABBREVIATED_ACCEPT`, `NPM_DOCUMENT_CACHE_*`, `NPM_MAX_TARBALL_BYTES`, `NPM_REPOSITORY_DOCS_FILES`, `BUN_DEFAULT_TRUSTED_DEPENDENCIES` | Search, advisories, version lists, archives, docs pages, trusted install-script names. |

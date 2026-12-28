@@ -18,3 +18,6 @@ export const TEST_JOBS_QUIET_MS = 300
 
 /** How often `settled` reads the queues' counts. */
 export const TEST_JOBS_POLL_MS = 100
+
+/** How the broker names a run its schedule enqueued: `repeat:<schedule>:<moment>`. The next one always waits, delayed. */
+export const TEST_SCHEDULED_JOB_ID = 'repeat:'

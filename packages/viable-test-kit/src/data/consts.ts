@@ -16,3 +16,15 @@ export const TEST_AUTH_TABLES: readonly string[] = Object.freeze(['owl_auth_sess
 
 /** How many connections the kit opens at most. */
 export const TEST_DATA_POOL_SIZE = 2
+
+/**
+ * Postgres' "deadlock detected" (`deadlock_detected`): the server ended this statement so another transaction could go
+ * on. Nothing of it was applied — it is run again.
+ */
+export const TEST_DEADLOCK_CODE = '40P01'
+
+/** How many more times a reset's truncate is run after the server ended it for a deadlock. */
+export const TEST_RESET_RETRIES = 4
+
+/** The wait before each such run, in milliseconds, multiplied by the run's number. */
+export const TEST_RESET_RETRY_MS = 200

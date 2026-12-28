@@ -66,8 +66,11 @@ export interface TestApiClient {
   call: <Protocol extends EntrypointProtocolDeclaration>(
     protocol: Protocol, ...args: CallArguments<RequestOf<Protocol>>
   ) => Promise<ResponseOf<Protocol>>
-  /** The client context behind the calls, built on first use. */
-  context: () => Promise<ClientContext<ClientConfig>>
+  /**
+   * The client context behind the calls, built on first use. Given a protocol, the context a call of it goes through:
+   * the app that alone serves it where the test named no app, as `call` has it.
+   */
+  context: (protocol?: EntrypointProtocolDeclaration) => Promise<ClientContext<ClientConfig>>
 }
 
 /** A client signed in through the app's own sign-in: its calls carry the token the app issued. */
@@ -75,6 +78,15 @@ export interface TestSignedInClient extends TestApiClient {
   readonly persona: string
   /** The id the app knows the person by (the sign-in service's pairwise subject) — what a row it owns holds. */
   readonly profileId: string
+  /**
+   * The same session acting in another organization of the person — what the header's organization switch does in a
+   * browser: the app's own switch re-signs the session. Name the organization by the slug a call answered (the
+   * `entitySlug` of the app's organization create or list). A session acts in ONE organization: after this every
+   * client of this sign-in acts there, and the client answered names it (`organization`; its `organizationKey` is null
+   * — the sign-in service keeps an organization a test created under a key of its own, so read its rows through the
+   * api). Throws `TestKitMisconfigured` when the app refuses: the person belongs to no organization of that slug.
+   */
+  actIn: (organization: string) => Promise<TestSignedInClient>
 }
 
 export interface TestApiKitOptions {

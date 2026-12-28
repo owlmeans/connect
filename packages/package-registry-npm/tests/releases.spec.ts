@@ -70,6 +70,19 @@ describe('@owlmeans/package-registry-npm — advisories', () => {
   })
 })
 
+describe('@owlmeans/package-registry-npm — relations', () => {
+  test('what a release needs, its optional dependencies apart; the latest when no version is given', async () => {
+    const optional = ['acme-releases-linux-x64-gnu', 'acme-releases-linux-x64-musl']
+    expect(await registryOf().relations('acme-releases', '1.1.0')).toEqual({ name: 'acme-releases', version: '1.1.0', dependencies: ['acme-core'], optional })
+    expect(await registryOf().relations('acme-releases', '1.0.0')).toEqual({ name: 'acme-releases', version: '1.0.0', dependencies: [], optional: [] })
+    expect((await registryOf().relations('big-package'))?.version).toBe('9.9.9')
+    const kept = registryOf()
+    await kept.manifest('acme-releases')
+    expect((await kept.relations('acme-releases'))?.version).toBe('1.1.0')
+    expect(await registryOf().relations('no-such-package-here')).toBeNull()
+  })
+})
+
 describe('@owlmeans/package-registry-npm — tarball', () => {
   test('the archive from the registry\'s host, its sha512 integrity verified', async () => {
     const archive = await registryOf().tarball('acme-releases', '1.1.0')

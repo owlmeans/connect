@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { packageVersionHelper, PackageRegistryError } from '@owlmeans/package-inspector'
 import type { PackageVersionFacts } from '@owlmeans/package-inspector'
-import { NPM_MAX_SMALL_BYTES, NPM_REGISTRY } from '../consts.js'
+import { NPM_LATEST_TAG, NPM_MAX_SMALL_BYTES, NPM_REGISTRY } from '../consts.js'
 import type { NpmVersion } from '../types.local.js'
 import type { NpmReleases, NpmReleasesOptions } from './types.local.js'
 
@@ -98,5 +98,20 @@ export const createNpmReleases = (options: NpmReleasesOptions): NpmReleases => {
     return { name, version, bytes: answer.body, integrity, size: answer.body.byteLength }
   }
 
-  return { versions, tarball }
+  const relations: NpmReleases['relations'] = async (raw, version) => {
+    const name = raw.trim()
+    const document = await documents.version(name, version ?? NPM_LATEST_TAG)
+    if (document == null) {
+      return null
+    }
+    // npm lists an optional dependency in `dependencies` as well.
+    const optional = Object.keys(document.optionalDependencies ?? {})
+
+    return {
+      name, version: text(document.version) ?? version ?? '', optional,
+      dependencies: Object.keys(document.dependencies ?? {}).filter(dependency => !optional.includes(dependency)),
+    }
+  }
+
+  return { versions, tarball, relations }
 }

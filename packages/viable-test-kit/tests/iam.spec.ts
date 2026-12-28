@@ -10,14 +10,16 @@ import { EnvelopeKind, makeEnvelopeModel } from '@owlmeans/basic-envelope'
 import { contract, openProtocol, protocol, typed } from '@owlmeans/entrypoint'
 import { configureLog, logConfig } from '@owlmeans/log'
 import { route, RouteMethod } from '@owlmeans/route'
-import { ProjectArea, TestLevel } from '@owlmeans/viable-common'
+import { ProjectArea, TestLevel, appMapHelper } from '@owlmeans/viable-common'
+import type { AppMap } from '@owlmeans/viable-common'
 import type { TestKitEnv } from '../src/env/types.js'
 import { TestKitMisconfigured, TestKitUnavailable } from '../src/errors.js'
+import { TEST_IAM_ACCESS_ENV } from '../src/iam/consts.js'
 import type { TestIamGrant, TestIamMember, TestIamOrganization, TestIamOrganizationList } from '../src/iam/types.js'
 import { makeTestKit } from '../src/kit.js'
 import type { TestKit } from '../src/kit/types.js'
 import { createRelayModel } from '../src/model/relay.js'
-import type { TestPersona } from '../src/personas/types.js'
+import type { PersonaSource, TestPersona } from '../src/personas/types.js'
 
 /**
  * `kit.iam.through(owner)` on a loopback harness: an app api with the OIDC relying party's `init` and `process` and the
@@ -266,6 +268,49 @@ describe('viable-test-kit — kit.iam.through(owner)', () => {
     }
   })
 
+  test('where nobody works in organizations the rights are the owner console\'s: the stack\'s sign-in service is asked, never the app', async () => {
+    reset()
+    const asked: unknown[] = []
+    let answers: [number, unknown] = [200, { access: true }]
+    const control = createServer((req, res) => {
+      void bodyOf(req).then(body => { asked.push(body); json(res, ...answers) })
+    })
+    await new Promise<void>(resolve => { control.listen(0, '127.0.0.1', resolve) })
+    const before = process.env[TEST_IAM_ACCESS_ENV]
+    mode.tenanted = false
+    try {
+      const kit = kitOf({ identities: identitiesFile() })
+      const owner = await kit.api.signedIn('owner')
+      delete process.env[TEST_IAM_ACCESS_ENV]
+      await expect(kit.iam.through(owner).revoke('user', 'order--create')).rejects.toBeInstanceOf(TestKitUnavailable)
+      process.env[TEST_IAM_ACCESS_ENV] = `http://127.0.0.1:${(control.address() as AddressInfo).port}/access`
+
+      await kit.iam.through(owner).revoke('user', 'order--create')
+      answers = [200, { access: true, grant: { profileId: 'sub-user', permission: 'order--edit', resources: ['order-1'] } }]
+      expect(await kit.iam.through(owner).grant('user', 'order--edit', ['order-1'])).toMatchObject({ permission: 'order--edit' })
+      expect(asked).toEqual([
+        { action: 'revoke', permission: 'order--create', email: 'user@personas.test' },
+        { action: 'grant', permission: 'order--edit', resources: ['order-1'], email: 'user@personas.test' },
+      ])
+      expect(state.grants).toHaveLength(0)
+
+      // Its refusal is the test's, by name; an answer that is no such change is none; only the owner is served.
+      answers = [409, { error: 'permission:unknown:order--fly' }]
+      await expect(kit.iam.through(owner).grant('user', 'order--fly')).rejects.toThrow(/did not grant "order--fly".*permission:unknown/)
+      answers = [200, { reset: 3 }]
+      await expect(kit.iam.through(owner).revoke('user', 'order--edit')).rejects.toBeInstanceOf(TestKitMisconfigured)
+      const count = asked.length
+      await expect(kit.iam.through(await kit.api.signedIn('user')).grant('user', 'order--edit')).rejects.toThrow(/does not own the product/)
+      await expect(kit.iam.through(owner).grant('user', 'project--operator')).rejects.toBeInstanceOf(TestKitMisconfigured)
+      expect(asked).toHaveLength(count)
+    } finally {
+      mode.tenanted = true
+      if (before == null) delete process.env[TEST_IAM_ACCESS_ENV]
+      else process.env[TEST_IAM_ACCESS_ENV] = before
+      await new Promise<void>(resolve => { control.close(() => { resolve() }) })
+    }
+  })
+
   test('refusals: a platform permission, a non-member, a persona with no identity, a probe client, the app\'s own refusal', async () => {
     reset()
     const kit = kitOf({ identities: identitiesFile() })
@@ -273,9 +318,8 @@ describe('viable-test-kit — kit.iam.through(owner)', () => {
 
     await expect(people.grant('user', 'viable--admin')).rejects.toThrow(/platform's own permission/)
     await expect(people.revoke('user', 'viable--operator')).rejects.toBeInstanceOf(TestKitMisconfigured)
-    // The administrator's and the operators' markers are the platform's to give: refused before the app is asked, and
-    // the message names the persona a test wanted instead (SPEC-ACDFW admin.C3).
-    await expect(people.revoke('owner', 'project--admin')).rejects.toThrow(/no test grants or revokes it.*`other-org-member`: the owner of the other organization/s)
+    // The administrator's and the operators' markers are the platform's to give: refused before the app is asked.
+    await expect(people.revoke('owner', 'project--admin')).rejects.toThrow(/no test grants or revokes it/)
     await expect(people.grant('user', 'project--operator')).rejects.toBeInstanceOf(TestKitMisconfigured)
     await expect(people.grant('newbie', 'order--edit')).rejects.toThrow(/is not a member/)
     await expect(people.memberOf('ghost')).rejects.toThrow(/no sign-in identity for persona "ghost"/)
@@ -285,6 +329,37 @@ describe('viable-test-kit — kit.iam.through(owner)', () => {
     // The app decides what a person may change: a member who is no owner is refused by it.
     const asUser = kit.iam.through(await kit.api.signedIn('user'))
     await expect(asUser.grant('user', 'order--edit')).rejects.toThrow()
+    expect(state.grants).toHaveLength(0)
+  })
+
+  test('the refusal of a marker names the personas this project declares, and nobody else (SPEC-ACDFW admin.C3)', async () => {
+    reset()
+    const kit = kitOf({ identities: identitiesFile() })
+    const refusalOf = async (source: PersonaSource, permission = 'project--admin'): Promise<string> => {
+      kit.usePersonas(source)
+      const people = kit.iam.through(await kit.api.signedIn('owner'))
+
+      return await people.revoke('owner', permission).then(() => 'taken', (error: Error) => error.message)
+    }
+
+    // Organizations: the owner of the other one is the person who owns an organization and administers nothing.
+    expect(await refusalOf({ tenancy: { operators: false, users: true } }))
+      .toEndWith('a person WITHOUT it is another persona: `user`, `other-org-member` (the owner of the other organization, who is not an administrator), `user-2`')
+    // None: that person does not exist, and no author is sent to sign one in — whichever marker the test moves.
+    for (const permission of ['project--admin', 'project--operator']) {
+      expect(await refusalOf({}, permission)).toEndWith('a person WITHOUT it is another persona: `user`, `user-2`')
+    }
+    // Kinds of users of an area are named as they are declared.
+    expect(await refusalOf({ audiences: { user: ['Reader', 'Editor'] } })).toEndWith('is another persona: `user-reader`, `user-editor`, `user-reader-2`, `user-editor-2`')
+    // A project of administrators alone has nobody to name.
+    const legacy = appMapHelper.legacy()
+    const staff: AppMap = {
+      areas: legacy.areas.filter(area => area.kind !== ProjectArea.User),
+      apps: legacy.apps.map(each => ({ ...each, areas: each.areas.filter(area => area !== ProjectArea.User) })),
+    }
+    const alone = await refusalOf({ apps: staff })
+    expect(alone).toContain('and this project declares none')
+    expect(alone).not.toMatch(/`user`|other-org-member/)
     expect(state.grants).toHaveLength(0)
   })
 

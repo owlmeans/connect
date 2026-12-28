@@ -35,6 +35,8 @@ export interface TestNetworkEntry {
   status?: number
   failure?: string
   resource?: string
+  /** Why the application refused a call (a 4xx or 5xx status), in its own words: the error's message, one line. */
+  answer?: string
 }
 
 /** A page of its own browser context, with its console and network captured (the tabs it opens too). */
@@ -84,6 +86,13 @@ export interface TestSignInOptions {
    * else the persona's area, else `/`.
    */
   path?: string
+  /**
+   * `'header'` — sign in from the page the session has open, by the "Sign in" of its header: the person's own press on
+   * a page that shows itself signed out (the guest area's, the app's home included). It runs in that page's app,
+   * whichever app the persona's own area is in, and lands where the app returns them — its home page; no place is
+   * waited for. Never with `path`.
+   */
+  from?: 'header'
   /** The `data-login-method` to choose; the first when absent. */
   method?: string
   timeoutMs?: number
@@ -152,8 +161,10 @@ export interface TestBrowserKit {
    * else its button in the persona picker; the cookie consent answered at the start and again on the page it
    * lands on (each waited for until it settles, within the sign-in timeout; never on a session opened with
    * `consent: 'ignore'`), the marketing-consent step after it. A guest is left as it is. Without `opts.path` it
-   * starts where `signedOutGate` last stood on this page. Throws `TestKitMisconfigured` for a persona with no
-   * identity, and `TestKitReturnLost` when a sign-in given a path or started from a gate lands elsewhere: once back
+   * starts where `signedOutGate` last stood on this page, else at the persona's own area — in the persona's own app.
+   * `opts.from: 'header'` presses the open page's header "Sign in" instead and stays in that page's app. Throws
+   * `TestKitMisconfigured` for a persona with no identity, for `from: 'header'` on a page that shows no such control
+   * or given with a `path`, and `TestKitReturnLost` when a sign-in given a path or started from a gate lands elsewhere: once back
    * on the app it has `TEST_RETURN_GRACE_MS` to reach that pathname (one trailing slash ignored, otherwise strict
    * equality; query and fragment never compared).
    */

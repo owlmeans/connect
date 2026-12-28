@@ -1,6 +1,6 @@
 import type {
-  PackageCoordinate, PackageAdvisory, PackageFetch, PackageInspectorOptions, PackageRegistry, PackageSearchOptions, PackageSearchResult,
-  PackageTarball, PackageVersions,
+  PackageCoordinate, PackageAdvisory, PackageFetch, PackageInspectorOptions, PackageRegistry, PackageRelations, PackageSearchOptions,
+  PackageSearchResult, PackageTarball, PackageVersions,
 } from '@owlmeans/package-inspector'
 
 /** The one call the adapter makes — `fetch`, or a stand-in a test injects. */
@@ -56,6 +56,7 @@ export interface NpmRegistry extends PackageRegistry {
   versions: (name: string) => Promise<PackageVersions | null>
   advisories: (batch: PackageCoordinate[]) => Promise<PackageAdvisory[]>
   tarball: (name: string, version: string) => Promise<PackageTarball | null>
+  relations: (name: string, version?: string) => Promise<PackageRelations | null>
   trustedInstallScripts: readonly string[]
 }
 

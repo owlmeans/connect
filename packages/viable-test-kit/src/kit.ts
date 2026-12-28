@@ -4,10 +4,12 @@ import { testBotKit } from './bot.js'
 import { createTestBrowserKit } from './browser.js'
 import { testCriteriaHelper } from './criteria.js'
 import { createTestDataKit } from './data.js'
+import { createTestDocumentKit } from './documents.js'
 import { testEnvHelper } from './env.js'
 import { createTestIamKit } from './iam.js'
 import { createTestJobsKit } from './jobs.js'
 import type { TestKit, TestKitOptions } from './kit/types.js'
+import { testMediaKit } from './media.js'
 import { modelEndpointHelper } from './model/endpoint.js'
 import { connectFakeModel } from './model/remote.js'
 import { createRelayModel } from './model/relay.js'
@@ -48,6 +50,7 @@ export const makeTestKit = (opts: TestKitOptions = {}): TestKit => {
   })
   const data = createTestDataKit({ ...(env.dbSchema != null ? { schema: env.dbSchema } : {}), ...opts.data })
   const jobs = createTestJobsKit(opts.jobs)
+  const documents = createTestDocumentKit()
   const browser = createTestBrowserKit({
     apps: () => env.apps,
     personas: () => personas,
@@ -56,7 +59,9 @@ export const makeTestKit = (opts: TestKitOptions = {}): TestKit => {
     chromiumArgs: env.chromiumArgs,
   })
 
-  const iam = createTestIamKit({ identities: () => env.identities, declaration: api.declaration })
+  const iam = createTestIamKit({
+    identities: () => env.identities, declaration: api.declaration, personas: () => personas,
+  })
 
   const usePersonas: TestKit['usePersonas'] = value => {
     personas = isPersonaList(value) ? [...value] : personaHelper.derive(value)
@@ -77,15 +82,23 @@ export const makeTestKit = (opts: TestKitOptions = {}): TestKit => {
     iam,
     planning: testPlanningKit,
     upload: testUploadKit,
+    documents,
+    media: testMediaKit,
     criteria: testCriteriaHelper,
     personas: () => [...personas],
     usePersonas,
     persona: key => personaHelper.find(personas, key),
-    reset: async () => await data.reset(),
+    reset: async () => {
+      const result = await data.reset()
+      jobs.fresh()
+
+      return result
+    },
     signIn: async (page, persona, signOpts) => { await browser.signIn(page, persona, signOpts) },
     close: async () => {
       await data.close()
       await jobs.close()
+      await documents.close()
       await browser.close()
     },
   }

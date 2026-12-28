@@ -35,6 +35,11 @@ export interface TestPersona {
   kind: ProjectArea
   /** The audience of the area it stands for, as given. */
   audience?: string
+  /**
+   * Set on the SECOND person of an area of ordinary people alone: the key of the first one. The same area, app,
+   * permissions and organization, another identity — whom a rule between two ordinary people is checked with.
+   */
+  peerOf?: string
   /** The probe organization it acts in (`probe`, or `probe-other` for the other organization's member). */
   organization: string
   /**
@@ -57,7 +62,8 @@ export interface PersonaHelper {
   /**
    * The personas of a project, in this order: the owner; one per area that needs a sign-in, served by
    * its home app (one per audience where the area has audiences); `other-org-member` when an area is
-   * tenanted; the guest. Guest areas and the static site part get none of their own.
+   * tenanted; the second person of each persona of an area of kind `user` (`<key>-2`, `peerOf`); the guest.
+   * Guest areas and the static site part get none of their own.
    */
   derive: (source?: PersonaSource | null) => TestPersona[]
   /** A persona source read from JSON text. Throws `TestKitMisconfigured` for text that is not one. */

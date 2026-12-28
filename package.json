@@ -67,6 +67,7 @@
     "libraries/common/packages/llm-reader",
     "libraries/common/packages/package-inspector",
     "libraries/common/packages/file-streams",
+    "libraries/common/packages/document-text",
     "libraries/common/packages/agent",
     "libraries/common/packages/llm",
     "libraries/common/packages/llm-common",

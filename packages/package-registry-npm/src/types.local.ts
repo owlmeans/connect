@@ -24,6 +24,8 @@ export interface NpmVersion {
   /** The older spelling of `types`. */
   typings?: string
   exports?: unknown
+  dependencies?: Record<string, string>
+  optionalDependencies?: Record<string, string>
 }
 
 /** The fields of a full packument the adapter reads. */

@@ -157,26 +157,31 @@ export const makeTestApiKit = (opts: TestApiKitOptions): TestApiKit => {
 
       return await held
     }
-    const context = async (): Promise<ClientContext<ClientConfig>> => await contextFor(app)
-
     const targetOf = (protocol: EntrypointProtocolDeclaration): TestStackApp => {
       const apps = served.get(protocol)
       if (chosen || apps == null || apps.size !== 1 || apps.has(app.name)) return app
 
       return testEnvHelper.app(opts.apps(), [...apps][0])
     }
-
-    const call: TestApiClient['call'] = async (protocol, ...args) => {
-      // A session belongs to one app. Signed in to the persona's own app — the test named none — it cannot reach an
-      // endpoint only another app serves: said here, with the sign-in that does, instead of a 404 from the wrong api
-      // that reads as "not built yet" (SPEC-9BYTN F4: six tests red for that alone).
+    /**
+     * The app a call of a protocol goes to. A session belongs to one app: signed in to the persona's own app — the test
+     * named none — it cannot reach an endpoint only another app serves. That is said here, with the sign-in that does,
+     * instead of a 404 from the wrong api that reads as "not built yet" (SPEC-9BYTN F4: six tests red for that alone).
+     */
+    const reach = (protocol: EntrypointProtocolDeclaration): TestStackApp => {
       const serving = served.get(protocol)
       if (home && serving != null && serving.size > 0 && !serving.has(app.name)) {
         const other = [...serving]
         throw new TestKitMisconfigured(`persona "${persona}" is signed in to app ${app.name} — its own, kit.api.signedIn was given no app — and`
           + ` ${protocol.alias} is served by app ${other.join(', ')}: sign in there, kit.api.signedIn('${persona}', { app: '${other[0]}' })`)
       }
-      const target = targetOf(protocol)
+
+      return targetOf(protocol)
+    }
+    const context: TestApiClient['context'] = async protocol => await contextFor(protocol != null ? reach(protocol) : app)
+
+    const call: TestApiClient['call'] = async (protocol, ...args) => {
+      const target = reach(protocol)
       const ready = await contextFor(target)
       if (!ready.hasEntrypoint(protocol.alias)) {
         throw new TestKitMisconfigured(`entrypoint ${protocol.alias} is not in the protocols the kit was given for app ${target.name}`
@@ -276,7 +281,17 @@ export const makeTestApiKit = (opts: TestApiKitOptions): TestApiKit => {
       organizationKey: organization.startsWith(PROBE_ENTITY_PREFIX) ? probeHelper.organizationKeyOf(organization) : null,
     }, true, signOpts.visitKey, signOpts.app == null || signOpts.app === '')
 
-    return { ...signed, persona: key, profileId: session.profileId } satisfies TestSignedInClient
+    /** The client of the one session, named by the organization it acts in now. */
+    const acting = (organizationKey: string | null): TestSignedInClient => ({
+      ...signed, persona: key, profileId: session.profileId, organization: session.acting(), organizationKey,
+      actIn: async slug => {
+        await testSessionHelper.move(app, session, slug)
+
+        return acting(slug === session.organization ? signed.organizationKey : null)
+      },
+    })
+
+    return acting(signed.organizationKey)
   }
 
   const guest: TestApiKit['guest'] = (guestOpts = {}) =>

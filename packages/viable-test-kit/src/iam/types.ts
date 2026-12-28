@@ -78,6 +78,9 @@ export interface TestIamSurface {
    * `project--operator` — the administrator is `owner`, a person without administration another persona) and a
    * persona that is not a member. Undone by the stack's per-test reset of its sign-in service; the persona's own
    * session reads it once it signs in after the grant.
+   *
+   * A persona of an area without organizations (`tenanted: false`) has its rights from the platform's owner console,
+   * never from the application — so the stack's sign-in service is asked instead of the app, still for its owner only.
    */
   grant: (persona: string | TestPersona, permission: string, resources?: readonly string[]) => Promise<TestIamGrant>
   /** Take a grant back — the same names as `grant`. */
@@ -91,7 +94,26 @@ export interface TestIamSurface {
   organization: (title: string) => Promise<TestIamOrganization>
 }
 
+/** What the stack's sign-in service is asked where the application's own people cannot change a right. */
+export interface TestIamAccessChange {
+  action: 'grant' | 'revoke'
+  /** The persona, by its sign-in identity's e-mail. */
+  email: string
+  permission: string
+  resources?: string[]
+}
+
+/** Its answer: the right after a `grant`, nothing more after a `revoke`. */
+export interface TestIamAccessAnswer {
+  access: true
+  grant?: TestIamGrant
+}
+
 export interface TestIamKitOptions {
+  /** The project's personas as the kit holds them now. */
+  personas: () => readonly TestPersona[]
+  /** The stack's access address; {@link TEST_IAM_ACCESS_ENV} when it answers nothing. Read on every call. */
+  access?: () => string | undefined
   /** The personas' sign-in identities file; `VIABLE_TEST_IDENTITIES` when it answers nothing. Read on every call. */
   identities?: () => string | undefined
   /** The declaration registered under an alias for an app (`kit.api.declaration`). */

@@ -1,8 +1,8 @@
-import type { JobEnvelope, QueueDeclaration } from '@owlmeans/queue'
+import type { JobEnvelope, JobState, QueueDeclaration } from '@owlmeans/queue'
 import type { Config, Context } from '@owlmeans/redis-queue'
 import { TestJobTimeout, TestKitMisconfigured } from './errors.js'
 import {
-  TEST_JOB_TIMEOUT_MS, TEST_JOBS_POLL_MS, TEST_JOBS_QUIET_MS, TEST_JOBS_SERVICE, TEST_VALKEY_PREFIX_ENV, TEST_VALKEY_URL_ENV,
+  TEST_JOB_TIMEOUT_MS, TEST_JOBS_POLL_MS, TEST_JOBS_QUIET_MS, TEST_JOBS_SERVICE, TEST_SCHEDULED_JOB_ID, TEST_VALKEY_PREFIX_ENV, TEST_VALKEY_URL_ENV,
 } from './jobs/consts.js'
 import type {
   TestJobRequest, TestJobResult, TestJobRunOptions, TestJobsKit, TestJobsOptions, TestJobsSettled,
@@ -17,6 +17,8 @@ import type { BrokerAddress, ProducerContext, RedisClients } from './jobs/types.
 export const createTestJobsKit = (opts: TestJobsOptions = {}): TestJobsKit => {
   const queues = new Map<string, QueueDeclaration>()
   let producer: Promise<ProducerContext> | null = null
+  /** When this test began (`fresh`): a job enqueued before it is another test's. Unset, every kept job counts. */
+  let since: number | null = null
 
   const use: TestJobsKit['use'] = declarations => {
     let added = false
@@ -205,6 +207,24 @@ export const createTestJobsKit = (opts: TestJobsOptions = {}): TestJobsKit => {
     return [...new Set(named)]
   }
 
+  /** A run a schedule enqueued, never a request or a test. */
+  const scheduled = (job: { id?: string }): boolean => job.id?.startsWith(TEST_SCHEDULED_JOB_ID) === true
+
+  const fresh: TestJobsKit['fresh'] = () => { since = Date.now() }
+
+  /** The kept jobs of one state: all of them, or — once a test has begun — those enqueued since. */
+  const endedOf = async (context: ProducerContext, name: string, state: JobState, kept: number): Promise<number> => {
+    if (since == null || kept === 0) return kept
+    const from = since
+    const { items } = await context.jobs(name).list({ state })
+
+    return items.filter(job => !scheduled(job) && (job.createdAt == null || Date.parse(job.createdAt) >= from)).length
+  }
+
+  /** The delayed jobs somebody waits for: a schedule always holds its next run, which is no work of this test. */
+  const pendingOf = async (context: ProducerContext, name: string, delayed: number, state: JobState): Promise<number> =>
+    delayed === 0 ? 0 : (await context.jobs(name).list({ state })).items.filter(job => !scheduled(job)).length
+
   const settled: TestJobsKit['settled'] = async (settleOpts = {}) => {
     const names = watchedOf(settleOpts.queues)
     const quietMs = Math.max(0, settleOpts.quietMs ?? TEST_JOBS_QUIET_MS)
@@ -230,17 +250,21 @@ export const createTestJobsKit = (opts: TestJobsOptions = {}): TestJobsKit => {
         // at once collide ("Cannot replace existing redis client").
         const counts: Array<Record<string, number>> = []
         for (const name of names) counts.push(await context.jobs(name).counts())
-        busy = counts.reduce((sum, each) => sum + each[JobState.Waiting] + each[JobState.Active] + each[JobState.Delayed], 0)
+        busy = counts.reduce((sum, each) => sum + each[JobState.Waiting] + each[JobState.Active], 0)
+        for (const [index, name] of names.entries()) busy += await pendingOf(context, name, counts[index][JobState.Delayed], JobState.Delayed)
         const now = Date.now()
         if (busy > 0) {
           quietSince = null
         } else {
           quietSince ??= now
           if (now - quietSince >= quietMs) {
-            return {
-              completed: counts.reduce((sum, each) => sum + each[JobState.Completed], 0),
-              failed: counts.reduce((sum, each) => sum + each[JobState.Failed], 0),
+            const ended = { completed: 0, failed: 0 }
+            for (const [index, name] of names.entries()) {
+              ended.completed += await endedOf(context, name, JobState.Completed, counts[index][JobState.Completed])
+              ended.failed += await endedOf(context, name, JobState.Failed, counts[index][JobState.Failed])
             }
+
+            return ended
           }
         }
         if (stopped || now >= deadline) throw timedOut()
@@ -266,5 +290,5 @@ export const createTestJobsKit = (opts: TestJobsOptions = {}): TestJobsKit => {
     await (await open.catch(() => null))?.close()
   }
 
-  return { use, run, settled, declared, close }
+  return { use, run, settled, fresh, declared, close }
 }
