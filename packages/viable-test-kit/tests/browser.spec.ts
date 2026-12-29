@@ -210,6 +210,15 @@ const webRoute = (req: IncomingMessage, res: ServerResponse): void => {
 
     return
   }
+  if (url.pathname === '/start') {
+    // A visitor begins something; the page's own button keeps it and leads to the sign-in.
+    send(res, page(`<input aria-label="Name"><button onclick="document.cookie='from=/started?name=' + document.querySelector('input').value + '; Path=/'; location.href='/dispatcher'">Continue</button>`))
+    return
+  }
+  if (url.pathname === '/started') {
+    send(res, page(`<h1>${url.searchParams.get('name')}</h1>`))
+    return
+  }
   if (url.pathname === '/' && url.searchParams.has('guest')) {
     // The guest area's home: it shows itself signed out, its header's control starts the sign-in, and the app returns home.
     send(res, page(signed
@@ -341,6 +350,22 @@ describe('viable-test-kit — browser', () => {
     })
     await withSession(async session => {
       await expect(kit.signIn(session, 'owner', { from: 'header', timeoutMs: 1_000 })).rejects.toBeInstanceOf(TestKitMisconfigured)
+    })
+  }, 60_000)
+
+  test('goes on with the sign-in a control of the app led to: what the visitor began is still there', async () => {
+    await withSession(async session => {
+      await session.goto('/start')
+      await session.page.getByLabel('Name').fill('helmet')
+      // Nothing has led to a sign-in yet: the page shows none, and the kit opens none of its own.
+      const early = await kit.signIn(session, 'user', { from: 'open', timeoutMs: 1_000 }).then(() => null, (error: unknown) => error)
+      expect([early instanceof TestKitMisconfigured, (early as Error).message]).toEqual([true, expect.stringContaining('shows no sign-in to go on with')])
+      expect(new URL(session.page.url()).pathname).toBe('/start')
+
+      await session.page.getByRole('button', { name: 'Continue' }).click()
+      await kit.signIn(session, 'user', { from: 'open' })
+      expect(await session.page.locator('h1').textContent()).toBe('helmet')
+      await expect(kit.signIn(session, 'user', { from: 'open', path: '/start' })).rejects.toBeInstanceOf(TestKitMisconfigured)
     })
   }, 60_000)
 

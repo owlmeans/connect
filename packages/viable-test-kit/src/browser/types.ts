@@ -91,8 +91,12 @@ export interface TestSignInOptions {
    * a page that shows itself signed out (the guest area's, the app's home included). It runs in that page's app,
    * whichever app the persona's own area is in, and lands where the app returns them — its home page; no place is
    * waited for. Never with `path`.
+   *
+   * `'open'` — go on with the sign-in the app itself has led the person to: a visitor began something, pressed the
+   * control that needs an account, and the open page shows the ways to sign in. Nothing is opened, so whatever the
+   * visitor began is still there; it lands where the app returns them, and the test asserts it. Never with `path`.
    */
-  from?: 'header'
+  from?: 'header' | 'open'
   /** The `data-login-method` to choose; the first when absent. */
   method?: string
   timeoutMs?: number

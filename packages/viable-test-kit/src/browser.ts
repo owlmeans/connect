@@ -157,10 +157,11 @@ export const createTestBrowserKit = (opts: TestBrowserKitOptions): TestBrowserKi
     }
     const app = appOf(identity.app ?? known?.app ?? (isSession(target) ? target.app?.name : null))
     const header = signOpts.from === 'header'
-    if (header && signOpts.path != null) {
-      throw new TestKitMisconfigured('`from: \'header\'` signs in from the open page: give it no `path`')
+    const open = header || signOpts.from === 'open'
+    if (open && signOpts.path != null) {
+      throw new TestKitMisconfigured(`\`from: '${signOpts.from}'\` signs in from the open page: give it no \`path\``)
     }
-    if (!header && known == null && signOpts.path == null && gated.get(page) == null) {
+    if (!open && known == null && signOpts.path == null && gated.get(page) == null) {
       // An identity no persona lists has no area to start from: the home page shows no sign-in, and the wait for
       // its methods only times out (4.1-A-r14). Say so at once.
       const listed = opts.personas().filter(each => each.signedIn !== false).map(each => each.key).join(', ')
@@ -187,10 +188,11 @@ export const createTestBrowserKit = (opts: TestBrowserKitOptions): TestBrowserKi
     const trail = navigationHelper.watch(page)
     try {
       // The gate the test just met is where the person signs in from — and where they land after it.
-      const from = header ? undefined : signOpts.path != null ? urlOf(app, signOpts.path) : gated.get(page)
+      const from = open ? undefined : signOpts.path != null ? urlOf(app, signOpts.path) : gated.get(page)
       const helper = makePageHelper(page)
-      // A sign-in from the header stays in the open page's app: the persona's own area may be another app's.
-      const standing = header && /^https?:/.test(page.url()) ? new URL(page.url()).origin : null
+      const methods = page.locator(LOGIN_METHOD_SELECTOR)
+      // A sign-in from the open page stays in that page's app: the persona's own area may be another app's.
+      const standing = open && /^https?:/.test(page.url()) ? new URL(page.url()).origin : null
       if (header) {
         const control = page.locator(HEADER_SIGN_IN_SELECTOR).first()
         const shown = standing != null && await control
@@ -201,13 +203,20 @@ export const createTestBrowserKit = (opts: TestBrowserKitOptions): TestBrowserKi
         }
         await decideConsent(page, timeout)
         await control.click()
+      } else if (open) {
+        const shown = standing != null && await methods.first()
+          .waitFor({ state: 'visible', timeout: Math.min(TEST_HEADER_SIGN_IN_TIMEOUT_MS, timeout) }).then(() => true, () => false)
+        if (!shown) {
+          throw new TestKitMisconfigured('the open page shows no sign-in to go on with — press the control of the app that'
+            + ' leads to it first, or sign in without `from`')
+        }
+        await decideConsent(page, timeout)
       } else {
         await page.goto(from ?? urlOf(app, known?.path ?? '/'), { waitUntil: 'domcontentloaded' })
         // The app refuses a sign-in until consent is given: decided here once the store has settled, however long a
         // cold app takes to mount — never a fixed short look that a slow first paint outlasts.
         await decideConsent(page, timeout)
       }
-      const methods = page.locator(LOGIN_METHOD_SELECTOR)
       await methods.first().waitFor({ state: 'visible', timeout })
       const terms = page.locator(LOGIN_TERMS_SELECTOR).first()
       if (await terms.count() > 0 && !await terms.isChecked()) await terms.check()

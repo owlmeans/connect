@@ -434,6 +434,11 @@ returns at once — and leaves a page that never settles as it is.
   the template's `HeaderActions`; "Log out" is a button), so the sign-in runs in THAT page's app and lands where the
   app returns — its home page; no place is awaited, the test asserts it. `TestKitMisconfigured` when the page shows no
   such control within `TEST_HEADER_SIGN_IN_TIMEOUT_MS` (a blank page, a file answer) or a `path` is given beside it.
+- **From the open page.** `signIn(session, persona, { from: 'open' })` goes on with a sign-in the app itself has led the
+  person to: a visitor began something, the test pressed the control that needs an account, and the page shows the ways
+  to sign in. Nothing is opened, so what the visitor began is still there; it lands where the app returns, and the test
+  asserts it. `TestKitMisconfigured` when no way to sign in shows within `TEST_HEADER_SIGN_IN_TIMEOUT_MS` or a `path` is
+  given beside it.
 - **The return.** A sign-in given a `path`, or started from a `signedOutGate`, must come back there: once the page is
   back on the app (past the dispatcher) it has `TEST_RETURN_GRACE_MS` (5 s) to reach that pathname, else
   `TestKitReturnLost(expected, landed, trail)` is thrown at once — never a 30 s locator timeout on the page the test

@@ -1,6 +1,6 @@
 {
   "name": "@owlmeans/viable-test-kit",
-  "version": "0.2.9-rc.23",
+  "version": "0.2.9-rc.24",
   "license": "MIT",
   "description": "The test kit of an application built on the OwlMeans Viable rails — typed API calls by the project's protocols, the probe identity, scratch-schema resets, named jobs run on the stack's worker, persona sign-in in a browser with failure artifacts, the bot mock transport, a scripted fake model on the generic chat-completions wire, and the bun test preloads of each level.",
   "homepage": "https://owlmeans.com/docs/",
