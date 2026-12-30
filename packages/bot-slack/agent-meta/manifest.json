@@ -1,8 +1,8 @@
 {
   "schemaVersion": 3,
   "package": "@owlmeans/bot-slack",
-  "version": "0.2.9-rc.2",
-  "generatedAt": "2026-12-17T00:19:05.680Z",
+  "version": "0.2.9-rc.3",
+  "generatedAt": "2026-12-30T10:28:50.923Z",
   "canonicalRepo": "https://github.com/owlmeans/connect",
   "entries": [
     {
