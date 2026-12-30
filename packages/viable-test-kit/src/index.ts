@@ -30,6 +30,10 @@ export * from './jobs.js'
 export * from './jobs/consts.js'
 export type * from './jobs/types.js'
 
+export * from './valkey.js'
+export * from './valkey/consts.js'
+export type * from './valkey/types.js'
+
 export * from './browser.js'
 export * from './browser/consts.js'
 export * from './browser/identities.js'

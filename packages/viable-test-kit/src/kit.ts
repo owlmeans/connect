@@ -19,6 +19,7 @@ import type { PersonaSource, TestPersona } from './personas/types.js'
 import { testPlanningKit } from './planning.js'
 import { makeProbeIdentity } from './probe/identity.js'
 import { testUploadKit } from './upload.js'
+import { createTestValkeyKit } from './valkey.js'
 
 /** A test kit over the environment of a level. */
 export const makeTestKit = (opts: TestKitOptions = {}): TestKit => {
@@ -50,6 +51,7 @@ export const makeTestKit = (opts: TestKitOptions = {}): TestKit => {
   })
   const data = createTestDataKit({ ...(env.dbSchema != null ? { schema: env.dbSchema } : {}), ...opts.data })
   const jobs = createTestJobsKit(opts.jobs)
+  const valkey = createTestValkeyKit(opts.valkey)
   const documents = createTestDocumentKit()
   const browser = createTestBrowserKit({
     apps: () => env.apps,
@@ -77,6 +79,7 @@ export const makeTestKit = (opts: TestKitOptions = {}): TestKit => {
     api,
     data,
     jobs,
+    valkey,
     browser,
     bot: testBotKit,
     iam,
@@ -98,6 +101,7 @@ export const makeTestKit = (opts: TestKitOptions = {}): TestKit => {
     close: async () => {
       await data.close()
       await jobs.close()
+      await valkey.close()
       await documents.close()
       await browser.close()
     },
