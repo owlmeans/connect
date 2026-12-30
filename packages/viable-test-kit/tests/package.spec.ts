@@ -16,7 +16,8 @@ describe('@owlmeans/viable-test-kit — what is published', () => {
     const published = manifest.files == null || manifest.files.some(entry => SKILL.startsWith(`${entry.replace(/\/+$/, '')}/`))
     expect(published).toBe(true)
     const skill = await fs.readFile(path.join(ROOT, SKILL), 'utf8')
-    for (const name of ['kit.iam.through', 'kit.planning.through', 'kit.upload.through', 'personaHelper.read', 'settled', 'TestKitReturnLost']) {
+    for (const name of ['kit.iam.through', 'kit.planning.through', 'kit.upload.through', 'personaHelper.read', 'settled', 'TestKitReturnLost',
+      'kit.data.insert', 'columns(table)', 'kit.valkey', 'kit.iam.keep']) {
       expect(skill).toContain(name)
     }
   })

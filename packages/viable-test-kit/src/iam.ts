@@ -5,8 +5,8 @@ import { testIdentitiesHelper } from './browser/identities.js'
 import { testEnvHelper } from './env.js'
 import { TestKitMisconfigured, TestKitUnavailable } from './errors.js'
 import {
-  TEST_IAM_ACCESS_ENV, TEST_IAM_AREA_MARKERS, TEST_IAM_MARKER_REFUSAL, TEST_IAM_NO_PLAIN_PERSONA, TEST_IAM_OTHER_OWNER, TEST_IAM_OWNER_PERSONA,
-  TEST_IAM_SEED_ALIASES,
+  TEST_IAM_ACCESS_ENV, TEST_IAM_AREA_MARKERS, TEST_IAM_KEEP, TEST_IAM_MARKER_REFUSAL, TEST_IAM_NO_PLAIN_PERSONA, TEST_IAM_OTHER_OWNER,
+  TEST_IAM_OWNER_PERSONA, TEST_IAM_SEED_ALIASES,
 } from './iam/consts.js'
 import type {
   TestIamAccessAnswer, TestIamAccessChange, TestIamGrant, TestIamKit, TestIamKitOptions, TestIamMember, TestIamMemberList, TestIamOrganization,
@@ -210,5 +210,7 @@ export const createTestIamKit = (opts: TestIamKitOptions): TestIamKit => {
     return { members, memberOf, grant, revoke, add, organization }
   }
 
-  return { through }
+  const keep: TestIamKit['keep'] = () => { (globalThis as Record<symbol, unknown>)[TEST_IAM_KEEP] = true }
+
+  return { through, keep }
 }

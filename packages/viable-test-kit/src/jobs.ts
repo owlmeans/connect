@@ -1,13 +1,16 @@
 import type { JobEnvelope, JobState, QueueDeclaration } from '@owlmeans/queue'
 import type { Config, Context } from '@owlmeans/redis-queue'
+import { brokerHelper } from './broker.js'
+import type { BrokerClients } from './broker/types.local.js'
 import { TestJobTimeout, TestKitMisconfigured } from './errors.js'
+import { TEST_JOBS_NEEDS } from './jobs/consts.local.js'
 import {
-  TEST_JOB_TIMEOUT_MS, TEST_JOBS_POLL_MS, TEST_JOBS_QUIET_MS, TEST_JOBS_SERVICE, TEST_SCHEDULED_JOB_ID, TEST_VALKEY_PREFIX_ENV, TEST_VALKEY_URL_ENV,
+  TEST_JOB_TIMEOUT_MS, TEST_JOBS_POLL_MS, TEST_JOBS_QUIET_MS, TEST_JOBS_SERVICE, TEST_SCHEDULED_JOB_ID,
 } from './jobs/consts.js'
 import type {
   TestJobRequest, TestJobResult, TestJobRunOptions, TestJobsKit, TestJobsOptions, TestJobsSettled,
 } from './jobs/types.js'
-import type { BrokerAddress, ProducerContext, RedisClients } from './jobs/types.local.js'
+import type { ProducerContext } from './jobs/types.local.js'
 
 /**
  * The jobs part: a producer of the project's own queues, on the broker and key prefix of the test stack, so
@@ -35,54 +38,14 @@ export const createTestJobsKit = (opts: TestJobsOptions = {}): TestJobsKit => {
   const declared: TestJobsKit['declared'] = () =>
     Object.fromEntries([...queues.values()].map(queue => [queue.name, [...queue.jobs]]))
 
-  const setting = (given: string | undefined, name: string): string | undefined => {
-    const value = given ?? process.env[name]?.trim()
-
-    return value == null || value === '' ? undefined : value
-  }
-
-  const addressOf = (url: string): BrokerAddress => {
-    let parsed: URL
-    try {
-      parsed = new URL(url)
-    } catch {
-      throw new TestKitMisconfigured(`${TEST_VALKEY_URL_ENV} is not a URL`)
-    }
-    const dbIndex = parsed.pathname.replace(/^\//, '')
-
-    return {
-      host: parsed.hostname,
-      port: parsed.port !== '' ? Number(parsed.port) : 6379,
-      ...(parsed.username !== '' ? { user: decodeURIComponent(parsed.username) } : {}),
-      ...(parsed.password !== '' ? { secret: decodeURIComponent(parsed.password) } : {}),
-      ...(dbIndex !== '' ? { dbIndex } : {}),
-    }
-  }
-
   /** A producer context exactly as the target's api builds one: the redis service, the declared queues. */
   const connect = async (): Promise<ProducerContext> => {
-    const url = setting(opts.url, TEST_VALKEY_URL_ENV)
-    if (url == null) throw new TestKitMisconfigured(`${TEST_VALKEY_URL_ENV} is not set — the project has no broker for its jobs`)
-    const prefix = setting(opts.prefix, TEST_VALKEY_PREFIX_ENV)
-    if (prefix == null) {
-      throw new TestKitMisconfigured(`${TEST_VALKEY_PREFIX_ENV} is not set — jobs run against a test stack, whose worker consumes under its prefix`)
-    }
-    const address = addressOf(url)
-    const [{ config, makeServerContext }, { appendRedis, DEFAULT_ALIAS: REDIS_ALIAS }, { declareQueue }, { appendRedisQueue }] =
-      await Promise.all([
-        import('@owlmeans/server-context'), import('@owlmeans/redis'), import('@owlmeans/queue'), import('@owlmeans/redis-queue'),
-      ])
+    const { appendRedis, DEFAULT_ALIAS: REDIS_ALIAS } = await import('@owlmeans/redis')
+    const db = brokerHelper.dbOf(REDIS_ALIAS, opts, TEST_JOBS_NEEDS)
+    const [{ config, makeServerContext }, { declareQueue }, { appendRedisQueue }] =
+      await Promise.all([import('@owlmeans/server-context'), import('@owlmeans/queue'), import('@owlmeans/redis-queue')])
     const cfg = config<Config>(TEST_JOBS_SERVICE, {
-      dbs: [{
-        service: REDIS_ALIAS,
-        alias: REDIS_ALIAS,
-        host: address.host,
-        port: address.port,
-        ...(address.user != null ? { user: address.user } : {}),
-        ...(address.secret != null ? { secret: address.secret } : {}),
-        schema: prefix,
-        ...(address.dbIndex != null ? { meta: { dbIndex: address.dbIndex } } : {}),
-      }],
+      dbs: [db],
     })
     for (const queue of queues.values()) {
       declareQueue(cfg, queue.name, queue.jobs, {
@@ -107,8 +70,7 @@ export const createTestJobsKit = (opts: TestJobsOptions = {}): TestJobsKit => {
       }) as ProducerContext['jobs'],
       close: async () => {
         for (const queue of used) await appended.jobs(queue).close().catch(() => undefined)
-        const redis = context.service(REDIS_ALIAS) as unknown as RedisClients
-        for (const client of Object.values(redis.clients)) await client?.quit().catch(() => undefined)
+        await brokerHelper.release(context.service(REDIS_ALIAS) as unknown as BrokerClients)
       },
     }
   }

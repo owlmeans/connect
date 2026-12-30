@@ -16,6 +16,7 @@ import type { PersonaSource, TestPersona } from '../personas/types.js'
 import type { TestPlanningKit } from '../planning/types.js'
 import type { ProbeIdentity } from '../probe/types.js'
 import type { TestUploadKit } from '../upload/types.js'
+import type { TestValkeyKit, TestValkeyOptions } from '../valkey/types.js'
 
 export interface TestKitOptions {
   /** The level; `unit` when absent. */
@@ -35,6 +36,8 @@ export interface TestKitOptions {
   data?: TestDataOptions
   /** The jobs part's options (the project's queue registry included); the broker read from the environment. */
   jobs?: TestJobsOptions
+  /** The store part's options; the store and the stack's key prefix read from the environment. */
+  valkey?: TestValkeyOptions
 }
 
 /** Everything a target's tests use, read from the level's environment. */
@@ -49,6 +52,8 @@ export interface TestKit {
   readonly data: TestDataKit
   /** A named job of the project's registry, run on the stack's own worker (`jobs.use(queues)` first). */
   readonly jobs: TestJobsKit
+  /** The key-value store of the stack's processes, read and written directly under the stack's own prefix. */
+  readonly valkey: TestValkeyKit
   readonly browser: TestBrowserKit
   readonly bot: TestBotKit
   /** People and access of a signed-in owner's organization, through the seed's own `api.iam.*` handlers. */
@@ -72,7 +77,7 @@ export interface TestKit {
   reset: () => Promise<TestResetResult>
   /** `browser.signIn(...)`. */
   signIn: (page: Page | TestBrowserSession, persona: string | TestPersona, opts?: TestSignInOptions) => Promise<void>
-  /** Close the database and broker connections, the served documents and the browser; the model belongs to whoever started it. */
+  /** Close the database, broker and store connections, the served documents and the browser; the model belongs to whoever started it. */
   close: () => Promise<void>
 }
 
