@@ -42,5 +42,11 @@ export const TEST_IAM_OTHER_OWNER = 'the owner of the other organization, who is
  */
 export const TEST_IAM_ACCESS_ENV = 'VIABLE_TEST_IAM_ACCESS'
 
+/**
+ * Set on the process (`globalThis`) by `kit.iam.keep()` and read by the stack's own preload before each test: true — the
+ * sign-in service is not put back to its start. Global, because the preload knows the kit by no import.
+ */
+export const TEST_IAM_KEEP = Symbol.for('@owlmeans/viable-test-kit:iam-keep')
+
 /** The persona owning the personas' organization: of no area, so it is read by the product, never as an untenanted area's. */
 export const TEST_IAM_OWNER_PERSONA = 'owner'

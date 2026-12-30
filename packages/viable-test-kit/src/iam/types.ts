@@ -128,4 +128,10 @@ export interface TestIamKit {
    * `iam` is the seed's tree (`appProtocols.api.iam`); absent, its members are found by alias in the owner app's trees.
    */
   through: (owner: TestSignedInClient, iam?: TestIamProtocols) => TestIamSurface
+  /**
+   * The people, organizations and grants of the stack's sign-in service stay as they are: they are NOT put back to
+   * their start before the tests of this process. For a script that prepares or looks at data beside a running walk —
+   * called at the top of the file, before any test runs. A test never calls it: it would begin from what others left.
+   */
+  keep: () => void
 }

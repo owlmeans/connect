@@ -14,6 +14,12 @@ export const TEST_MIGRATIONS_TABLE = '_owlmeans_migrations'
  */
 export const TEST_AUTH_TABLES: readonly string[] = Object.freeze(['owl_auth_session', 'owl_auth_cache'])
 
+/** The column types whose value is written as JSON. */
+export const TEST_JSON_TYPES: readonly string[] = Object.freeze(['json', 'jsonb'])
+
+/** The most values one statement carries (Postgres numbers them in two bytes): more rows go in several, in one transaction. */
+export const TEST_INSERT_VALUES = 65_535
+
 /** How many connections the kit opens at most. */
 export const TEST_DATA_POOL_SIZE = 2
 

@@ -4,6 +4,21 @@ export interface TestQueryResult {
   rowCount: number
 }
 
+/** One row to write: the values by column name. An absent (or `undefined`) one is the column's default. */
+export interface TestRow {
+  [column: string]: unknown
+}
+
+/** One column of a table of the scratch schema. */
+export interface TestColumn {
+  name: string
+  /** The type as Postgres writes it: `text`, `timestamp with time zone`, `jsonb`, `text[]`, an enumeration's name. */
+  type: string
+  nullable: boolean
+  /** The default's expression; null where the column has none — a value has to be given then, unless it is nullable. */
+  default: string | null
+}
+
 /** What a seed hook is handed: the scratch schema and a query running inside it (`search_path`). */
 export interface TestSeedContext {
   schema: string
@@ -48,6 +63,16 @@ export interface TestDataKit {
   tables: () => Promise<string[]>
   /** One query inside the scratch schema. */
   query: (sql: string, params?: readonly unknown[]) => Promise<TestQueryResult>
+  /**
+   * Write rows straight into a table of the scratch schema — a start no screen or call of the application makes: an
+   * earlier day, a given state, what another area would have left. Answers the stored rows, in the order given, with
+   * every column (ids and defaults included). Dates go in as they are; for a json column an object, a list, a number or
+   * a flag is written as JSON, and text that already is JSON as it stands. Several rows go in together or not at all.
+   * Throws `TestKitMisconfigured` naming the tables or the columns there are where one named does not exist.
+   */
+  insert: (table: string, rows: TestRow | readonly TestRow[]) => Promise<Record<string, unknown>[]>
+  /** The columns of a table of the scratch schema, in their order. Throws `TestKitMisconfigured` naming the tables there are. */
+  columns: (table: string) => Promise<TestColumn[]>
   /** Close the connections; idempotent. */
   close: () => Promise<void>
 }

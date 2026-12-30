@@ -127,10 +127,110 @@ if (url == null) {
       }
     }, 30_000)
 
-    test('refuses a schema that is not a scratch schema', async () => {
+    test('refuses a schema that is not a scratch schema: nothing is emptied, read or written there', async () => {
       const data = createTestDataKit({ url, schema: 'app' })
       await expect(data.reset()).rejects.toBeInstanceOf(TestKitMisconfigured)
+      await expect(data.insert('task', { title: 'x' })).rejects.toThrow('a scratch schema starts with "test_"')
+      await expect(data.columns('task')).rejects.toBeInstanceOf(TestKitMisconfigured)
       await data.close()
+    })
+
+    describe('rows written directly', () => {
+      beforeAll(async () => {
+        await admin.query(`CREATE TYPE "${schema}".visit_state AS ENUM ('open', 'closed')`)
+        await admin.query(`CREATE TABLE "${schema}".visit (
+          id uuid PRIMARY KEY DEFAULT gen_random_uuid(), "openedAt" timestamptz NOT NULL DEFAULT now(), day date, details jsonb, lines json,
+          labels text[], state "${schema}".visit_state NOT NULL DEFAULT 'open', note varchar(20))`)
+      })
+
+      test('`columns` tells the shape of a table: names, types, what may be empty, the defaults', async () => {
+        const data = createTestDataKit({ url, schema })
+        try {
+          const columns = await data.columns('visit')
+          expect(columns.map(({ name, type, nullable }) => ({ name, type, nullable }))).toEqual([
+            { name: 'id', type: 'uuid', nullable: false },
+            { name: 'openedAt', type: 'timestamp with time zone', nullable: false },
+            { name: 'day', type: 'date', nullable: true },
+            { name: 'details', type: 'jsonb', nullable: true },
+            { name: 'lines', type: 'json', nullable: true },
+            { name: 'labels', type: 'text[]', nullable: true },
+            { name: 'state', type: 'visit_state', nullable: false },
+            { name: 'note', type: 'character varying(20)', nullable: true },
+          ])
+          expect(columns.map(column => column.default)).toEqual(
+            ['gen_random_uuid()', 'now()', null, null, null, null, expect.stringContaining("'open'"), null])
+          // A table that is not there is told with the ones that are.
+          await expect(data.columns('visits')).rejects.toThrow(/no table "visits" in the scratch schema: .*note, .*task, visit/)
+        } finally {
+          await data.close()
+        }
+      }, 30_000)
+
+      test('`insert` writes a row as it is given and answers it as it is stored', async () => {
+        const data = createTestDataKit({ url, schema })
+        try {
+          const openedAt = new Date('2026-03-02T09:30:00.000Z')
+          const [row] = await data.insert('visit', {
+            openedAt, day: '2026-03-02', details: { size: 2, tags: ['a', 'b'] }, lines: [{ n: 1 }, { n: 2 }], labels: ['one', 'two'], state: 'closed',
+          })
+          // An earlier day, a given state, JSON objects and lists, and a Postgres list — the id is the table's own default.
+          expect(row).toMatchObject({
+            openedAt, details: { size: 2, tags: ['a', 'b'] }, lines: [{ n: 1 }, { n: 2 }], labels: ['one', 'two'], state: 'closed', note: null,
+          })
+          expect(row.id).toBeString()
+          const { rows } = await data.query('SELECT details->>\'size\' AS size, json_array_length(lines) AS lines, day::text AS day FROM visit WHERE id = $1', [row.id])
+          expect(rows).toEqual([{ size: '2', lines: 2, day: '2026-03-02' }])
+        } finally {
+          await data.close()
+        }
+      }, 30_000)
+
+      test('`insert` takes several rows: a value one of them leaves out is the default, and they go in together or not at all', async () => {
+        const data = createTestDataKit({ url, schema })
+        try {
+          const stored = await data.insert('visit', [
+            { state: 'closed', note: 'first' }, { note: undefined, details: null }, { note: 'third', details: 'plain words' }, { details: '{"a":1}' }, { details: 7 },
+          ])
+          expect(stored.map(row => [row.state, row.note, row.details])).toEqual([
+            ['closed', 'first', null], ['open', null, null], ['open', 'third', 'plain words'], ['open', null, { a: 1 }], ['open', null, 7],
+          ])
+          expect(new Set(stored.map(row => row.id)).size).toBe(5)
+          expect(await data.insert('visit', {})).toMatchObject([{ state: 'open', note: null }])
+          expect(await data.insert('visit', [])).toEqual([])
+
+          const before = (await data.query('SELECT count(*)::int AS n FROM visit')).rows[0].n
+          await expect(data.insert('visit', [{ note: 'kept?' }, { note: 'longer than the twenty characters it may have' }])).rejects.toThrow(/too long/)
+          expect((await data.query('SELECT count(*)::int AS n FROM visit')).rows[0].n).toBe(before)
+        } finally {
+          await data.close()
+        }
+      }, 30_000)
+
+      test('`insert` names what there is where a table or a column does not exist, and reads a name as a name', async () => {
+        const data = createTestDataKit({ url, schema })
+        try {
+          await expect(data.insert('visit', { opened_at: new Date() })).rejects.toThrow('no column "opened_at" in "visit": id, openedAt, day,')
+          await expect(data.insert('visit"; DROP TABLE task; --', { note: 'x' })).rejects.toThrow(/no table/)
+          // Two that fail at once each answer: neither waits for the other's connection.
+          const both = await Promise.allSettled([data.insert('nope', {}), data.insert('nope', {}), data.columns('nope')])
+          expect(both.map(result => result.status)).toEqual(['rejected', 'rejected', 'rejected'])
+          expect(await data.tables()).toContain('task')
+        } finally {
+          await data.close()
+        }
+      }, 30_000)
+
+      test('`insert` writes more values than one statement carries', async () => {
+        const data = createTestDataKit({ url, schema })
+        try {
+          const rows = Array.from({ length: 40_000 }, (_none, at) => ({ note: `n${at}`, state: 'open' }))
+          const stored = await data.insert('visit', rows)
+          expect(stored).toHaveLength(rows.length)
+          expect(stored.at(-1)).toMatchObject({ note: 'n39999' })
+        } finally {
+          await data.close()
+        }
+      }, 60_000)
     })
   })
 }

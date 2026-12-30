@@ -1,6 +1,6 @@
 ---
 name: viable-test-kit
-description: How to use @owlmeans/viable-test-kit (OwlMeans connect) — the public test kit of a generated application on the OwlMeans Viable rails, in its tests/<level> folders. testKit() and makeTestKit (the level's environment by the TEST_ENV_TABLE names), the preloads ./preload/{unit,integration,e2e}, the scripted fake model on the chat-completions wire (startFakeModel, the ./model subpath), api (calls typed by the project's protocols as a persona through the probe header, on the api of the app a protocol is registered for; kit.api.signedIn — a persona signed in for real through the app's own sign-in over HTTP, TestKitUnavailable where no test sign-in service runs), probe (organization keys), data (scratch-schema reset, seeds), jobs (a named job on the stack's worker; settled — the queues gone quiet), personas (personaHelper.read — the tree's personas.json), iam (kit.iam.through(owner) — members, grants, organizations through the seed's own api.iam.*), planning (kit.planning.through — containers, stages, cards, moves over the stock planning tree), upload (kit.upload.through — a sealed session over the stock upload tree), documents (kit.documents.sample / make / serve — real md, txt, html, docx, doc and pdf files with a known text), media (kit.media.sample — real mp3, wav, mp4, webm, png and jpg files with known facts), browser (persona sign-in through the test IAM, the return to the gate — TestKitReturnLost, identities, failure artifacts), bot (the mock transport) and criteria-tagged names. Use when writing, generating or running a target's tests, or preparing their environment.
+description: How to use @owlmeans/viable-test-kit (OwlMeans connect) — the public test kit of a generated application on the OwlMeans Viable rails, in its tests/<level> folders. testKit() and makeTestKit (the level's environment by the TEST_ENV_TABLE names), the preloads ./preload/{unit,integration,e2e}, the scripted fake model on the chat-completions wire (startFakeModel, the ./model subpath), api (calls typed by the project's protocols as a persona through the probe header, on the api of the app a protocol is registered for; kit.api.signedIn — a persona signed in for real through the app's own sign-in over HTTP, TestKitUnavailable where no test sign-in service runs), probe (organization keys), data (scratch-schema reset, seeds; insert and columns — rows written straight into a table), jobs (a named job on the stack's worker; settled — the queues gone quiet), valkey (the stack's key-value store, read and written directly under its own prefix), personas (personaHelper.read — the tree's personas.json), iam (kit.iam.through(owner) — members, grants, organizations through the seed's own api.iam.*; keep — no reset of the sign-in service before this process's tests), planning (kit.planning.through — containers, stages, cards, moves over the stock planning tree), upload (kit.upload.through — a sealed session over the stock upload tree), documents (kit.documents.sample / make / serve — real md, txt, html, docx, doc and pdf files with a known text), media (kit.media.sample — real mp3, wav, mp4, webm, png and jpg files with known facts), browser (persona sign-in through the test IAM, the return to the gate — TestKitReturnLost, identities, failure artifacts), bot (the mock transport) and criteria-tagged names. Use when writing, generating or running a target's tests, or preparing their environment.
 user-invocable: false
 ---
 
@@ -65,11 +65,11 @@ reading the environment itself goes through it.
 | `VIABLE_TEST_STACK` | `1` on the stack's processes and on a job run against it — what the APPLICATION reads to stay inside the stack (a bot connection on the mock transport); the kit itself does not branch on it |
 
 A job against a stack also receives the tree's `DATABASE_URL` and `VALKEY_URL` and the stack's own
-`VALKEY_PREFIX` — what `data` and `jobs` connect with.
+`VALKEY_PREFIX` — what `data`, `jobs` and `valkey` connect with.
 
-The kit: `level`, `env`, `model`, `probe`, `api`, `data`, `jobs`, `browser`, `bot`, `iam`, `planning`, `upload`, `documents`, `media`, `criteria`,
+The kit: `level`, `env`, `model`, `probe`, `api`, `data`, `jobs`, `valkey`, `browser`, `bot`, `iam`, `planning`, `upload`, `documents`, `media`, `criteria`,
 `personas()`, `usePersonas(list | source)`, `persona(key)` (throws naming the keys there are),
-`reset()` (= `data.reset()`), `signIn(page, persona)`, `close()` (database, broker, served documents and browser; the
+`reset()` (= `data.reset()`), `signIn(page, persona)`, `close()` (database, broker, store, served documents and browser; the
 model belongs to whoever started it).
 
 ## Preloads
@@ -259,6 +259,17 @@ alias (`TEST_IAM_SEED_ALIASES`: `api:iam:{mine,members,invite,grant,revoke,creat
   first step — a bare revoke takes EVERY grant of the name, a record's own included, so it comes before the
   application or the test gives one — and signs in after it; the same reset gives the grant back.
 
+`kit.iam.keep()` leaves the stack's sign-in service as it is before the tests of this process: people, organizations and
+grants made while somebody works in the running application stay. It is for a script that prepares data beside such work,
+called at the top of the file (the mark, `TEST_IAM_KEEP` on `globalThis`, is read before each test) — never for a test,
+which would begin from what others left:
+
+```ts
+import { kit } from '../kit/index.js'
+
+kit.iam.keep()
+```
+
 ## Security of the test helpers
 
 - No new endpoint in the app: the kit reaches the app's data only through the app's own routes, and its people only
@@ -274,7 +285,9 @@ alias (`TEST_IAM_SEED_ALIASES`: `api:iam:{mine,members,invite,grant,revoke,creat
   `test-stack/iam.ts` answers with `mock.restore(baseline)` — personas, organizations, memberships and grants as the
   stack came up (provider sessions stay). It runs BEFORE each test, so the last test's grants live until the stack
   stops; a reset that fails is tried once more and then fails the test as `TestKitMisconfigured` (the environment's
-  failure, never the app's); the kit's own preloads never call it.
+  failure, never the app's); the kit's own preloads never call it. A process that called `kit.iam.keep()` is left out.
+- `kit.data` writes only into a schema that starts with `test_`; `kit.valkey` runs only commands on keys they name, each
+  under the stack's own prefix: neither reaches a slot's own data or another stack's.
 
 ## data
 
@@ -287,6 +300,23 @@ at once under a running stack, so the server may end it for a deadlock with a re
 number apart — any other error, and a deadlock past the last run, is thrown. The database is `DATABASE_URL` (or `opts.url`), the schema
 `VIABLE_TEST_DB_SCHEMA` (or `opts.schema`). `seed(hook)` adds a hook (`tests/kit/seed.ts`), handed the
 schema and a `query` inside it; `tables()`, `query(sql, params)`, `close()`.
+
+`insert(table, row | rows)` writes rows straight into a table and answers the stored rows, ids and defaults included —
+the start no screen or call makes: an earlier day, a given state, what another area or a job would have left.
+`columns(table)` → `{ name, type, nullable, default }[]`: read it first, the names are the table's own.
+
+```ts
+const columns = await kit.data.columns('visit')
+const [open, closed] = await kit.data.insert('visit', [
+  { title: 'Open today', state: 'open' },
+  { title: 'Closed two weeks ago', state: 'closed', created_at: new Date(Date.now() - 14 * 86_400_000), details: { size: 2 } },
+])
+```
+
+A column left out (or `undefined`) takes its default. Dates go in as they are, a list into a list column as a list; into a
+`json`/`jsonb` column an object, a list, a number or a flag goes as JSON, and text that already is JSON as it stands.
+Several rows go in together or not at all. An unknown table or column throws `TestKitMisconfigured` naming the ones there
+are; what the database itself refuses (a missing value, a foreign key) is thrown as it says it.
 
 ## jobs
 
@@ -309,6 +339,25 @@ for `quietMs`. A schedule's own runs are left out of the wait and of the counts:
 queue, delayed. The counts are this test's: the jobs enqueued since `kit.reset()` (`kit.jobs.fresh()` marks the start by
 hand; without either, every job the run's stack kept). A queue that removes finished jobs keeps none. Refusals as `run`'s
 (`TestKitMisconfigured` naming the declared queues; `TestJobTimeout` naming how many jobs were still busy).
+
+## valkey
+
+The key-value store the stack's own processes use (`VALKEY_URL`), read and written directly: `get(key)`, `set(key, value,
+{ seconds? })` (text as it is, anything else as JSON), `del(...keys)`, `keys(pattern?)`, and `command(name, ...args)` for
+every other command on data (`hset`, `lpush`, `zadd`, `xadd`, `expire`, `incr`, …), its arguments as the server takes them.
+A key is named WITHOUT the stack's prefix: it is put on every key (`prefix()` tells it) and taken off what `keys` answers.
+A record of the application's own store resource is JSON under `<resource>:<id>`:
+
+```ts
+await kit.valkey.set('visit_draft:42', { id: '42', title: 'Left half written' }, { seconds: 600 })
+await kit.valkey.command('hset', 'visit_counters', 'today', 7)
+```
+
+`command` runs only what works on keys it names (`TEST_VALKEY_COMMANDS`); the server's own commands, a flush, another
+database, scripts and patterns throw `TestKitMisconfigured`, so no test reaches another prefix or empties the server. Jobs
+go through `kit.jobs`, never through their queue's keys. The connection opens on the first use and `kit.close()` ends it;
+a store that does not answer in 10 s is `TestKitUnavailable`. `kit.reset()` does not touch the store: a test removes the
+keys it wrote, or names them as its own.
 
 ## planning — the stock planning tree
 
@@ -507,5 +556,7 @@ test case to the acceptance criteria it proves; `tagged(title, refs)` takes `<ca
   `.or()` around it; a test about the consent itself opts out (`consent: 'ignore'`) and decides it.
 - Reset the scratch schema in the test that needs a clean slate; never point `VIABLE_TEST_DB_SCHEMA`
   at a schema outside `test_*`. A signed-in session (`kit.api.signedIn`, a browser's) opens after the reset.
+- What a test starts from may be written directly (`kit.data.insert`, `kit.valkey`, a job); what its criterion says the
+  application does is done by the application, and what is asserted is what the application answers or shows.
 - Name every test that proves a criterion with `kit.criteria.name`; an untagged test proves no criterion to
   the report. It still fails its run: a flow's API test with no criterion to tag is that flow's alarm.

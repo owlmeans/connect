@@ -25,11 +25,16 @@ of the `TEST_ENV_TABLE` (`@owlmeans/viable-common`). This package is what those 
   and a probe organization's key as the test api derives it (`probeHelper.organizationKeyOf`).
 - **`data`** — `kit.reset()` empties the scratch schema (`VIABLE_TEST_DB_SCHEMA`, always `test_*`;
   the migrations ledger and the auth session and cache tables stay) and runs the seed hooks.
+  `kit.data.insert(table, row | rows)` writes rows straight into a table and answers them as stored,
+  `kit.data.columns(table)` tells the table's shape.
 - **`jobs`** — `kit.jobs.use(queues)` then `kit.jobs.run(job, { body })`: a named job of the project's
   registry enqueued under the stack's `VALKEY_PREFIX` and awaited until the stack's worker ends it.
   `await kit.jobs.settled({ queues?, quietMs?, timeoutMs? })` waits until nothing is waiting, active or
   delayed for `quietMs` (300 ms by default) and answers `{ completed, failed }` — the wait after a call
   whose work continues in the worker.
+- **`valkey`** — the store of the stack's own processes, directly: `get`, `set(key, value, { seconds? })`, `del`,
+  `keys(pattern?)` and `command(name, ...args)` for any other command on data. Every key stands under the stack's
+  prefix, named without it; no other prefix and nothing of the server itself is in reach.
 - **`personas`** — derived from the app map, areas, tenancy and audiences: the owner, one per
   signed-in area (or audience), `other-org-member` when an area is tenanted, a second person of every
   area of ordinary people (`user-2` beside `user`: the same area, permissions and organization, another
@@ -42,7 +47,8 @@ of the `TEST_ENV_TABLE` (`@owlmeans/viable-common`). This package is what those 
   `revoke(…)`, `add(persona, { owner? })`, `organization(title)`. A grant on one record, a member without
   a global grant or a second organization is set up here before the grantee signs in; the stack's
   per-test reset takes it away. `TestKitUnavailable` where the run has no test sign-in service or the
-  app is not tenanted (`organization`).
+  app is not tenanted (`organization`). `kit.iam.keep()` — for a script beside a running application, never a
+  test — leaves the sign-in service as it is before the tests of the process.
 - **`planning`** — `kit.planning.through(client, api.planning)` over the stock `@owlmeans/planning`
   tree: `container(title, { type?, fields? })`, `stages(container, labels, { type })` (a valid flow at
   the container's layer), `card(container, { type, title, status?, fields? })`, `move(card, status)`
@@ -97,8 +103,8 @@ test(kit.criteria.name('a member lists their tasks', 'US-ABCDE', 'C1'), async ()
 
 ## Tests
 
-`bun test ./tests` — offline; the reset spec runs only beside a local test Postgres and the jobs
-round trip beside a local test broker (`tmp/e2e/host.env`), the browser spec uses the locally
+`bun test ./tests` — offline; the data spec runs only beside a local test Postgres and the jobs and
+valkey round trips beside a local test broker (`tmp/e2e/host.env`), the browser spec uses the locally
 installed Chromium.
 
 <!-- owlmeans:agent-guidance:start -->

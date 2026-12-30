@@ -14,7 +14,7 @@ import { ProjectArea, TestLevel, appMapHelper } from '@owlmeans/viable-common'
 import type { AppMap } from '@owlmeans/viable-common'
 import type { TestKitEnv } from '../src/env/types.js'
 import { TestKitMisconfigured, TestKitUnavailable } from '../src/errors.js'
-import { TEST_IAM_ACCESS_ENV } from '../src/iam/consts.js'
+import { TEST_IAM_ACCESS_ENV, TEST_IAM_KEEP } from '../src/iam/consts.js'
 import type { TestIamGrant, TestIamMember, TestIamOrganization, TestIamOrganizationList } from '../src/iam/types.js'
 import { makeTestKit } from '../src/kit.js'
 import type { TestKit } from '../src/kit/types.js'
@@ -387,5 +387,22 @@ describe('viable-test-kit — kit.iam.through(owner)', () => {
       async () => { await people.revoke('user', 'x--y') }, async () => await people.add('user'), async () => await people.organization('X'),
     ]
     for (const call of calls) await expect(call()).rejects.toBeInstanceOf(TestKitUnavailable)
+  })
+
+  test('`keep` marks the process, so the stack\'s preload leaves the sign-in service as it is before each test', () => {
+    const slot = globalThis as Record<symbol, unknown>
+    const before = slot[TEST_IAM_KEEP]
+    try {
+      delete slot[TEST_IAM_KEEP]
+      const kit = kitOf({})
+      expect(slot[TEST_IAM_KEEP]).toBeUndefined()
+      kit.iam.keep()
+      expect(slot[TEST_IAM_KEEP]).toBe(true)
+      // The name is the contract: the preload is another package's text and imports nothing of the kit's but itself.
+      expect(TEST_IAM_KEEP).toBe(Symbol.for('@owlmeans/viable-test-kit:iam-keep'))
+    } finally {
+      if (before === undefined) delete slot[TEST_IAM_KEEP]
+      else slot[TEST_IAM_KEEP] = before
+    }
   })
 })

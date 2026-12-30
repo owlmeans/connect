@@ -3,10 +3,10 @@ import type { Pool, PoolClient } from 'pg'
 import { logger } from '@owlmeans/log'
 import { TestEnv } from '@owlmeans/viable-common'
 import {
-  TEST_AUTH_TABLES, TEST_DATA_POOL_SIZE, TEST_DATABASE_URL_ENV, TEST_DEADLOCK_CODE, TEST_MIGRATIONS_TABLE, TEST_RESET_RETRIES,
-  TEST_RESET_RETRY_MS, TEST_SCHEMA_PREFIX,
+  TEST_AUTH_TABLES, TEST_DATA_POOL_SIZE, TEST_DATABASE_URL_ENV, TEST_DEADLOCK_CODE, TEST_INSERT_VALUES, TEST_JSON_TYPES,
+  TEST_MIGRATIONS_TABLE, TEST_RESET_RETRIES, TEST_RESET_RETRY_MS, TEST_SCHEMA_PREFIX,
 } from './data/consts.js'
-import type { TestDataKit, TestDataOptions, TestQueryResult, TestSeedHook } from './data/types.js'
+import type { TestColumn, TestDataKit, TestDataOptions, TestQueryResult, TestRow, TestSeedHook } from './data/types.js'
 import { TestKitMisconfigured } from './errors.js'
 
 const log = logger('viable-test-kit:data')
@@ -21,7 +21,7 @@ export const createTestDataKit = (opts: TestDataOptions = {}): TestDataKit => {
     const schema = opts.schema ?? process.env[TestEnv.DbSchema]?.trim()
     if (schema == null || schema === '') throw new TestKitMisconfigured(`${TestEnv.DbSchema} is not set`)
     if (!schema.startsWith(TEST_SCHEMA_PREFIX)) {
-      throw new TestKitMisconfigured(`refusing to reset schema "${schema}": a scratch schema starts with "${TEST_SCHEMA_PREFIX}"`)
+      throw new TestKitMisconfigured(`refusing schema "${schema}": a scratch schema starts with "${TEST_SCHEMA_PREFIX}"`)
     }
 
     return schema
@@ -56,13 +56,18 @@ export const createTestDataKit = (opts: TestDataOptions = {}): TestDataKit => {
     return { rows: result.rows as Record<string, unknown>[], rowCount: result.rowCount ?? 0 }
   }
 
-  const tables: TestDataKit['tables'] = async () => {
-    const schema = schemaOf()
-    const result = await poolOf().query<{ tablename: string }>(
+  const tablesIn = async (client: Pool | PoolClient, schema: string): Promise<string[]> => {
+    const result = await client.query<{ tablename: string }>(
       'SELECT tablename FROM pg_tables WHERE schemaname = $1 ORDER BY tablename', [schema],
     )
 
     return result.rows.map(row => row.tablename)
+  }
+
+  const tables: TestDataKit['tables'] = async () => {
+    const schema = schemaOf()
+
+    return await tablesIn(poolOf(), schema)
   }
 
   /**
@@ -104,11 +109,86 @@ export const createTestDataKit = (opts: TestDataOptions = {}): TestDataKit => {
   const query: TestDataKit['query'] = async (sql, params) =>
     await inSchema(async client => await run(client, sql, params))
 
+  const columnsIn = async (client: PoolClient, schema: string, table: string): Promise<TestColumn[]> => {
+    const { rows } = await client.query<TestColumn>(`
+      SELECT a.attname AS name, format_type(a.atttypid, a.atttypmod) AS type, NOT a.attnotnull AS nullable, pg_get_expr(d.adbin, d.adrelid) AS default
+      FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+      LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+      WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind IN ('r', 'p') AND a.attnum > 0 AND NOT a.attisdropped
+      ORDER BY a.attnum`, [schema, table])
+    if (rows.length === 0) {
+      throw new TestKitMisconfigured(`no table "${table}" in the scratch schema: ${(await tablesIn(client, schema)).join(', ') || 'it has none'}`)
+    }
+
+    return rows
+  }
+
+  const columns: TestDataKit['columns'] = async table =>
+    await inSchema(async (client, schema) => await columnsIn(client, schema, table))
+
+  const isJson = (text: string): boolean => {
+    try {
+      JSON.parse(text)
+
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  /** The driver writes a list as a Postgres array and an object as JSON: right for every column but a JSON one. */
+  const valueFor = (column: TestColumn, value: unknown): unknown => {
+    if (value == null || !TEST_JSON_TYPES.includes(column.type)) return value
+
+    return typeof value === 'string' && isJson(value) ? value : JSON.stringify(value)
+  }
+
+  const insert: TestDataKit['insert'] = async (table, rows) => {
+    const given: readonly TestRow[] = Array.isArray(rows) ? rows : [rows as TestRow]
+
+    return await inSchema(async (client, schema) => {
+      const known = await columnsIn(client, schema, table)
+      const named = new Set(given.flatMap(row => Object.keys(row).filter(name => row[name] !== undefined)))
+      const unknown = [...named].filter(name => !known.some(column => column.name === name)).map(name => `"${name}"`)
+      if (unknown.length > 0) {
+        throw new TestKitMisconfigured(`no column ${unknown.join(', ')} in "${table}": ${known.map(column => column.name).join(', ')}`)
+      }
+      if (given.length === 0) return []
+      const target = `${ident(schema)}.${ident(table)}`
+      const written = known.filter(column => named.has(column.name))
+      const stored: Record<string, unknown>[] = []
+      await client.query('BEGIN')
+      try {
+        // Rows that name nothing at all are their table's defaults: one statement each, the only form there is.
+        const step = written.length > 0 ? Math.floor(TEST_INSERT_VALUES / written.length) : 1
+        for (let at = 0; at < given.length; at += step) {
+          const values: unknown[] = []
+          const lines = given.slice(at, at + step).map(row => `(${written.map(column => {
+            if (row[column.name] === undefined) return 'DEFAULT'
+            values.push(valueFor(column, row[column.name]))
+
+            return `$${values.length}`
+          }).join(', ')})`)
+          const body = written.length > 0
+            ? `(${written.map(column => ident(column.name)).join(', ')}) VALUES ${lines.join(', ')}`
+            : 'DEFAULT VALUES'
+          stored.push(...(await run(client, `INSERT INTO ${target} ${body} RETURNING *`, values)).rows)
+        }
+        await client.query('COMMIT')
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => undefined)
+        throw error
+      }
+
+      return stored
+    })
+  }
+
   const close: TestDataKit['close'] = async () => {
     const open = pool
     pool = null
     await open?.end()
   }
 
-  return { seed: hook => { hooks.push(hook) }, reset, tables, query, close }
+  return { seed: hook => { hooks.push(hook) }, reset, tables, query, insert, columns, close }
 }
