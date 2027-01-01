@@ -11,8 +11,10 @@ in two Postgres tables, and can be replaced or taken back.
 ## Installation
 
 ```bash
-bun add @owlmeans/server-auth-token-postgres@^0.2.9-rc.0
+bun add @owlmeans/server-auth-token-postgres@^0.2.9
 ```
+
+For prerelease testing, use the development environment's registry and the package version installed there.
 
 `ajv` and `pg` are peers. The application registers the Postgres connection itself (`appendPostgres` of `@owlmeans/postgres`).
 

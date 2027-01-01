@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "package": "@owlmeans/server-auth-token-postgres",
   "version": "0.2.9-rc.0",
-  "generatedAt": "2027-01-01T00:57:48.106Z",
+  "generatedAt": "2027-01-01T15:22:09.973Z",
   "canonicalRepo": "https://github.com/owlmeans/connect",
   "entries": [
     {

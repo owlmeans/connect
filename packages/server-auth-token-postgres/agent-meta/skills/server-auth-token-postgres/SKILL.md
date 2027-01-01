@@ -8,7 +8,9 @@ metadata:
 
 # Using `@owlmeans/server-auth-token-postgres`
 
-**Install:** `"@owlmeans/server-auth-token-postgres": "^0.2.9-rc.0"` in `dependencies`; `ajv`, `pg` are peers
+**Install:** `"@owlmeans/server-auth-token-postgres": "^0.2.9"` in `dependencies`; `ajv`, `pg` are peers
+
+For prerelease testing, use the development environment's registry and the package version installed there.
 
 The application is the issuer. Nobody configures or is asked for a credential: a person of an organization makes a client, the
 secret is generated and shown once, and the outside party's program calls with it.
