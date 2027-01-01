@@ -1,8 +1,8 @@
 {
   "schemaVersion": 3,
   "package": "@owlmeans/viable-test-kit",
-  "version": "0.2.9-rc.29",
-  "generatedAt": "2026-12-29T15:23:07.835Z",
+  "version": "0.2.9-rc.31",
+  "generatedAt": "2026-12-31T01:44:31.732Z",
   "canonicalRepo": "https://github.com/owlmeans/common",
   "entries": [
     {

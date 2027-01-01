@@ -20,7 +20,7 @@ const log = logger('viable-test-kit:model')
 
 /**
  * Serve a scripted model on the generic chat-completions wire (tools, JSON-schema output, streamed or
- * not) plus its control API at `/__viable/{script,calls,reset}`. Resolves once it listens.
+ * not) plus its control API at `/__viable/{script,release,calls,reset}`. Resolves once it listens.
  */
 export const startFakeModel = async (opts: FakeModelServerOptions = {}): Promise<FakeModelServer> => {
   const host = opts.host ?? FAKE_MODEL_HOST
@@ -124,6 +124,12 @@ export const startFakeModel = async (opts: FakeModelServerOptions = {}): Promise
       return
     }
     record({ ...base, ...(match != null ? { entry: match.index } : {}) })
+    if (match?.released != null) {
+      log.debug('Fake model holds a reply', { index })
+      await match.released
+      // The caller gave up while it waited: nobody is there to answer.
+      if (res.destroyed) return
+    }
     const id = `chatcmpl-fake-${index}`
     if (request.stream) {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' })
@@ -145,8 +151,13 @@ export const startFakeModel = async (opts: FakeModelServerOptions = {}): Promise
 
       return
     }
-    if (req.method !== 'POST' || (action !== 'script' && action !== 'reset')) {
+    if (req.method !== 'POST' || (action !== 'script' && action !== 'reset' && action !== 'release')) {
       send(res, 404, { error: { message: `fake model: no control action ${req.method ?? ''} ${action}` } })
+
+      return
+    }
+    if (action === 'release') {
+      send(res, 200, { released: script.release() })
 
       return
     }
@@ -222,6 +233,7 @@ export const startFakeModel = async (opts: FakeModelServerOptions = {}): Promise
   const stop: FakeModelServer['stop'] = async () => {
     if (stopped) return
     stopped = true
+    script.release()
     await new Promise<void>(resolve => {
       server.close(() => { resolve() })
       ;(server as { closeAllConnections?: () => void }).closeAllConnections?.()
@@ -238,6 +250,7 @@ export const startFakeModel = async (opts: FakeModelServerOptions = {}): Promise
       script.add(entries)
     },
     load: async path => { script.add(await scriptFixtureHelper.read(path)) },
+    release: async () => script.release(),
     calls: async () => [...calls],
     unscripted: async () => assertion.unscripted(calls),
     reset: async opts => { reset(opts) },

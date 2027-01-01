@@ -54,6 +54,7 @@ const shiftsOf = () => {
     root,
     shifts: protocol(route('api:kit-apps:shifts', '/shifts', { parent: root }), contract(typed<Echo>()), { guards: DEFAULT_GUARD }),
     missing: protocol(route('api:kit-apps:missing', '/missing', { parent: root }), contract(typed<Echo>()), { guards: DEFAULT_GUARD }),
+    accepted: protocol(route('api:kit-apps:accepted', '/accepted', { parent: root }), contract(typed<{ state: string }>()), { guards: DEFAULT_GUARD }),
     shared,
   }
 }
@@ -75,6 +76,7 @@ beforeAll(async () => {
   level = logConfig().level
   configureLog({ level: 'silent' })
   server = createServer((req: IncomingMessage, res) => {
+    if ((req.url ?? '').endsWith('/accepted')) { res.writeHead(202, { 'content-type': 'application/json' }).end('{"state":"pending"}'); return }
     if ((req.url ?? '').endsWith('/missing')) { res.writeHead(404, { 'content-type': 'application/json' }).end('{}'); return }
     const body = JSON.stringify({ path: req.url ?? '', auth: req.headers.authorization ?? null, visit: String(req.headers[TEST_VISIT_HEADER] ?? '') || null } satisfies Echo)
     res.writeHead(200, { 'content-type': 'application/json' }).end(body)
@@ -127,6 +129,13 @@ describe('viable-test-kit — api', () => {
 
     expect(echo.path).toBe('/api/spec/user')
     expect(echo.auth).toBe(`Probe ${SECRET} email-otp:probe-owner probe project--admin`)
+  })
+
+  test('answer() tells the status beside the body, and rejects a refused call as call() does', async () => {
+    const owner = split.api.as('owner')
+    expect(await owner.answer(mainTree.accepted)).toEqual({ value: { state: 'pending' }, status: 202 })
+    expect((await owner.answer(mainTree.shifts)).status).toBe(200)
+    await expect(owner.answer(mainTree.missing)).rejects.toThrow('api:client:status:404')
   })
 
   test('params are typed by the declaration; organization and permissions can be overridden', async () => {

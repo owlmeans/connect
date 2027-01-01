@@ -19,6 +19,7 @@ package a connect package names must be listed explicitly in the root `workspace
 | `mailer-mailgun` | `context`, `error`, `mailer`, `server-context` |
 | `package-advisories-osv`, `package-insights-depsdev` | `package-inspector` |
 | `package-registry-npm` | `context`, `log`, `package-inspector` |
+| `server-auth-token-postgres` | `auth`, `auth-token`, `context`, `entrypoint`, `log`, `postgres-resource`, `resource` |
 | `server-payment-stripe` | `config`, `log`, `payment`, `server-api`, `server-payment` |
 | `web-captcha-recaptcha` | `web-captcha` |
 | `web-gtm` | `consent`, `log`, `web-log` |

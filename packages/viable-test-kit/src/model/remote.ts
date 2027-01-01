@@ -56,6 +56,7 @@ export const connectFakeModel = (opts: FakeModelConnectOptions): FakeModel => {
     scripted: true,
     script,
     load: async path => { await script(await scriptFixtureHelper.read(path)) },
+    release: async () => (await control('release', 'POST') as { released?: number }).released ?? 0,
     calls,
     unscripted: async () => assertion.unscripted(await calls()),
     reset: async opts => { await control('reset', 'POST', opts ?? {}) },

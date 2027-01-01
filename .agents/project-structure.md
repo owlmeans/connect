@@ -12,6 +12,7 @@ Viable target test kit below.
 | `server-payment-stripe` | `server-payment` paygate registry (`appendStripeProvider`) | Stripe |
 | `mailer-mailgun` | `mailer` transport host (`appendMailgunMailer`) | Mailgun HTTP API |
 | `server-voice-openai` | `server-voice` host (`appendOpenAiVoiceProvider` / `appendOpenAiVoiceLiveProvider`, the `VoiceProvider` and `VoiceLiveProvider` seams) | OpenAI audio transcriptions API, Realtime transcription sessions |
+| `server-auth-token-postgres` | `server-api` guards and gates, `postgres-resource` (`appendApiClients`) | PostgreSQL: the client ids, secrets and API tokens an application issues itself |
 | `web-gtm` | `consent` signal-provider host (Consent Mode); `astro` head tag slot; `web-log` analytics gate (the tag-manager sink) | Google Tag Manager / Google tag / Consent Mode |
 | `package-registry-npm` | `package-inspector` `PackageRegistry` port and host (`appendNpmRegistry`) | npm registry (packuments, search, bulk advisories, tarballs), npm download counts API, GitHub / GitLab raw manifests and docs pages |
 | `package-advisories-osv` | `package-inspector` `PackageAdvisories` port (`createPackageInspector({ advisories })`) | OSV.dev querybatch + vulns (GHSA, OpenSSF `MAL-*`) |
