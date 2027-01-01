@@ -49,7 +49,9 @@ export const makeTestKit = (opts: TestKitOptions = {}): TestKit => {
     identities: () => env.identities,
     ...(opts.protocols != null ? { protocols: opts.protocols } : {}),
   })
-  const data = createTestDataKit({ ...(env.dbSchema != null ? { schema: env.dbSchema } : {}), ...opts.data })
+  const data = createTestDataKit({
+    ...(env.dbSchema != null ? { schema: env.dbSchema } : {}), apps: () => env.apps.map(app => app.name), ...opts.data,
+  })
   const jobs = createTestJobsKit(opts.jobs)
   const valkey = createTestValkeyKit(opts.valkey)
   const documents = createTestDocumentKit()

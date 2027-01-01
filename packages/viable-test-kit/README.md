@@ -8,11 +8,13 @@ A generated application keeps its tests in a root `tests/` folder, one folder pe
 of the `TEST_ENV_TABLE` (`@owlmeans/viable-common`). This package is what those tests stand on:
 
 - **`model`** — a scripted fake model on the generic chat-completions wire (tools, JSON-schema
-  output, streamed or not) with a control API at `/__viable/{script,calls,reset}`. Script entries
-  `{ when: { schema?, tool?, contains? }, reply, times? }`; an object reply is checked against the
+  output, streamed or not) with a control API at `/__viable/{script,release,calls,reset}`. Script entries
+  `{ when: { schema?, tool?, contains? }, reply, times?, held? }`; a `held` reply waits for
+  `kit.model.release()` — what holds while the work still runs; an object reply is checked against the
   schema the call carries; an unscripted call answers 500 (`unscripted model call: <summary>`), is
   recorded, and fails the test after which it happened.
-- **`api`** — `kit.api.as(persona).call(protocol, { params, query, body })`, typed by the project's
+- **`api`** — `kit.api.as(persona).call(protocol, { params, query, body })` (`.answer(…)` — the same call with its
+  HTTP status, `{ value, status }`), typed by the project's
   own protocol declarations, through the same client-entrypoint composition its web uses; a client
   names its probe organization and that organization's key (`organizationKey`). `kit.api.use(trees, app)`
   records the trees' declarations as that app's: a client given no `{ app }` calls a protocol recorded for
@@ -26,7 +28,8 @@ of the `TEST_ENV_TABLE` (`@owlmeans/viable-common`). This package is what those 
 - **`data`** — `kit.reset()` empties the scratch schema (`VIABLE_TEST_DB_SCHEMA`, always `test_*`;
   the migrations ledger and the auth session and cache tables stay) and runs the seed hooks.
   `kit.data.insert(table, row | rows)` writes rows straight into a table and answers them as stored,
-  `kit.data.columns(table)` tells the table's shape.
+  `kit.data.columns(table)` tells the table's shape. `kit.data.upgrade({ migrations, before })` writes data of before a
+  change and starts the application's server once over it, so its migrations run on that data.
 - **`jobs`** — `kit.jobs.use(queues)` then `kit.jobs.run(job, { body })`: a named job of the project's
   registry enqueued under the stack's `VALKEY_PREFIX` and awaited until the stack's worker ends it.
   `await kit.jobs.settled({ queues?, quietMs?, timeoutMs? })` waits until nothing is waiting, active or

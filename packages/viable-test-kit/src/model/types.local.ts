@@ -74,11 +74,15 @@ export interface ModelScriptMatch {
   entry: FakeModelScriptEntry
   /** The entry's position in the script, counted from the first added since the last full reset. */
   index: number
+  /** Settles when the reply may be sent; absent — at once. */
+  released?: Promise<void>
 }
 
 /** An entry in the script with the calls it may still answer. */
 export interface ModelScriptSlot extends ModelScriptMatch {
   left: number
+  /** Its replies wait: a `held` entry not let go yet. */
+  held: boolean
 }
 
 /** The script: entries, matching, spending. */
@@ -87,6 +91,8 @@ export interface ModelScript {
   add: (entries: readonly FakeModelScriptEntry[]) => void
   /** The entry that answers a request — spent by one — or null. */
   match: (request: ModelRequest) => ModelScriptMatch | null
+  /** Let the held replies go; answers how many calls waited for one. */
+  release: () => number
   reset: (opts?: FakeModelResetOptions) => void
 }
 

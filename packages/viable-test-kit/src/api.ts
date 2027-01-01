@@ -12,7 +12,7 @@ import type { TestStackApp } from '@owlmeans/viable-common'
 import { createProbeGuard } from './api/guard.js'
 import { testSessionHelper } from './api/session.js'
 import { TEST_API_BACKEND_SERVICE, TEST_API_CLIENT_SERVICE, TEST_API_STATUS_PREFIX, TEST_VISIT_HEADER } from './api/consts.js'
-import { TEST_API_ALL_APPS, TEST_VISIT_KEY_BYTES } from './api/consts.local.js'
+import { TEST_API_ALL_APPS, TEST_API_STATUS_OF, TEST_VISIT_KEY_BYTES } from './api/consts.local.js'
 import type { TestApiClient, TestApiKit, TestApiKitOptions, TestSignedInClient } from './api/types.js'
 import type { TestApiClientIdentity } from './api/types.local.js'
 import { testIdentitiesHelper } from './browser/identities.js'
@@ -180,7 +180,7 @@ export const makeTestApiKit = (opts: TestApiKitOptions): TestApiKit => {
     }
     const context: TestApiClient['context'] = async protocol => await contextFor(protocol != null ? reach(protocol) : app)
 
-    const call: TestApiClient['call'] = async (protocol, ...args) => {
+    const answer: TestApiClient['answer'] = async (protocol, ...args) => {
       const target = reach(protocol)
       const ready = await contextFor(target)
       if (!ready.hasEntrypoint(protocol.alias)) {
@@ -198,7 +198,9 @@ export const makeTestApiKit = (opts: TestApiKitOptions): TestApiKit => {
 
       const entrypoint = ready.entrypoint<ClientProtocolEntrypoint<typeof protocol>>(protocol.alias)
       try {
-        return await entrypoint.call(...sent)
+        const { value, outcome } = await entrypoint.invoke(...sent)
+
+        return { value, status: TEST_API_STATUS_OF[outcome] }
       } catch (error) {
         // A refused call names what it sent and where: `api:client:status:404` alone left a slice coder guessing
         // between a missing route, another app's mount and a wrong path for 80 calls (4.5-P2-r5 F1.C5).
@@ -213,6 +215,8 @@ export const makeTestApiKit = (opts: TestApiKitOptions): TestApiKit => {
       }
     }
 
+    const call: TestApiClient['call'] = async (protocol, ...args) => (await answer(protocol, ...args)).value
+
     return {
       persona,
       app: app.name,
@@ -220,6 +224,7 @@ export const makeTestApiKit = (opts: TestApiKitOptions): TestApiKit => {
       organizationKey: identity?.organizationKey ?? null,
       visitKey,
       call,
+      answer,
       context,
     }
   }

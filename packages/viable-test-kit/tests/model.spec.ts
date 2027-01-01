@@ -257,7 +257,47 @@ describe('viable-test-kit — fake model wire and control', () => {
     await expect(fake.assertScripted()).rejects.toBeInstanceOf(FakeModelError)
   })
 
+  test('a held reply waits for its release, and is recorded as soon as it was asked', async () => {
+    const remote = connectFakeModel({ url: fake.url, key: KEY })
+    await remote.script([{ when: { contains: 'first' }, reply: 'one', held: true }, { when: { contains: 'later' }, reply: 'two', held: true }, { reply: 'at once' }])
+    let answered = false
+    const first = post(ask('first')).then(response => { answered = true; return response })
+    while ((await remote.calls()).length < 1) await Bun.sleep(5)
+
+    expect((await post(ask('something else'))).status).toBe(200)
+    expect(answered).toBe(false)
+    expect(await remote.release()).toBe(1)
+    expect(await (await first).text()).toContain('one')
+    // The work it held up asks on: what was scripted before the release waits no more.
+    expect(await (await post(ask('later'))).text()).toContain('two')
+    expect(await remote.release()).toBe(0)
+    await fake.assertScripted()
+  })
+
+  test('nothing held waits into the next test, and a kept entry holds again there', async () => {
+    await fake.script([{ when: { contains: 'kept' }, reply: 'kept', keep: true, times: Infinity, held: true }])
+    const left = post(ask('kept?'))
+    while ((await fake.calls()).length < 1) await Bun.sleep(5)
+    await fake.reset({ test: true })
+    expect((await left).status).toBe(200)
+
+    const again = post(ask('kept?'))
+    while ((await fake.calls()).length < 1) await Bun.sleep(5)
+    expect(await fake.release()).toBe(1)
+    expect((await again).status).toBe(200)
+  })
+
+  test('a server that stops lets go of what it holds', async () => {
+    const own = await startFakeModel()
+    await own.script([{ reply: 'never', held: true }])
+    const asked = fetch(`${own.url}/chat/completions`, { method: 'POST', body: JSON.stringify(ask('anyone?')) }).then(() => 'ended', () => 'ended')
+    while ((await own.calls()).length < 1) await Bun.sleep(5)
+    await own.stop()
+    expect(await asked).toBe('ended')
+  })
+
   test('a script entry it cannot take is refused at once', async () => {
+    await expect(fake.script([{ reply: 'x', held: 'yes' as unknown as boolean }])).rejects.toBeInstanceOf(FakeModelScriptError)
     await expect(fake.script([{ when: { schema: 7 as unknown as string }, reply: 'x' }])).rejects.toBeInstanceOf(FakeModelScriptError)
     await expect(fake.script([{ reply: 'x', times: 0 }])).rejects.toBeInstanceOf(FakeModelScriptError)
   })

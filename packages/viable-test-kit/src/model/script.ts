@@ -6,6 +6,8 @@ import type { ModelRequest, ModelScript, ModelScriptSlot, ModelWireHelper } from
 export const makeModelScript = (wire: ModelWireHelper): ModelScript => {
   let slots: ModelScriptSlot[] = []
   let added = 0
+  /** What the calls whose reply is held wait for. */
+  let waiting: Array<() => void> = []
 
   const validate = (entry: FakeModelScriptEntry, at: number): void => {
     if (entry == null || typeof entry !== 'object') throw new FakeModelScriptError(`entry ${at} is not an object`)
@@ -15,6 +17,7 @@ export const makeModelScript = (wire: ModelWireHelper): ModelScript => {
     if (entry.times != null && !(entry.times === Infinity || (Number.isInteger(entry.times) && entry.times > 0))) {
       throw new FakeModelScriptError(`entry ${at}: times must be a positive integer or Infinity`)
     }
+    if (entry.held != null && typeof entry.held !== 'boolean') throw new FakeModelScriptError(`entry ${at}: held must be true or false`)
     const when: FakeModelWhen | undefined = entry.when
     if (when == null) return
     if (typeof when !== 'object') throw new FakeModelScriptError(`entry ${at}: when must be an object`)
@@ -34,7 +37,7 @@ export const makeModelScript = (wire: ModelWireHelper): ModelScript => {
   const add: ModelScript['add'] = entries => {
     if (!Array.isArray(entries)) throw new FakeModelScriptError('a script is a list of entries')
     entries.forEach((entry, at) => validate(entry, at))
-    slots.push(...entries.map(entry => ({ entry, index: added++, left: entry.times ?? 1 })))
+    slots.push(...entries.map(entry => ({ entry, index: added++, left: entry.times ?? 1, held: entry.held === true })))
   }
 
   /** The text pieces an entry asks for. */
@@ -82,10 +85,23 @@ export const makeModelScript = (wire: ModelWireHelper): ModelScript => {
     if (slot == null) return null
     slot.left -= 1
 
-    return { entry: slot.entry, index: slot.index }
+    return {
+      entry: slot.entry, index: slot.index,
+      ...(slot.held ? { released: new Promise<void>(resolve => { waiting.push(resolve) }) } : {}),
+    }
+  }
+
+  const release: ModelScript['release'] = () => {
+    const held = waiting
+    waiting = []
+    for (const slot of slots) slot.held = false
+    for (const go of held) go()
+
+    return held.length
   }
 
   const reset: ModelScript['reset'] = opts => {
+    release()
     const test = opts?.test === true
     const file = opts?.file === true
     if (!test && !file) {
@@ -96,7 +112,9 @@ export const makeModelScript = (wire: ModelWireHelper): ModelScript => {
     }
     // A kept entry goes with its file, any other with its test.
     slots = slots.filter(slot => slot.entry.keep === true ? !file : !test)
+    // What stays scripted holds its replies in the next test as it did in this one.
+    for (const slot of slots) slot.held = slot.entry.held === true
   }
 
-  return { add, match, reset }
+  return { add, match, release, reset }
 }

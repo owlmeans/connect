@@ -7,6 +7,7 @@ import {
   TEST_MIGRATIONS_TABLE, TEST_RESET_RETRIES, TEST_RESET_RETRY_MS, TEST_SCHEMA_PREFIX,
 } from './data/consts.js'
 import type { TestColumn, TestDataKit, TestDataOptions, TestQueryResult, TestRow, TestSeedHook } from './data/types.js'
+import { testServerStarter } from './data/upgrade.js'
 import { TestKitMisconfigured } from './errors.js'
 
 const log = logger('viable-test-kit:data')
@@ -27,11 +28,16 @@ export const createTestDataKit = (opts: TestDataOptions = {}): TestDataKit => {
     return schema
   }
 
-  const poolOf = (): Pool => {
-    if (pool != null) return pool
+  const urlOf = (): string => {
     const url = opts.url ?? process.env[TEST_DATABASE_URL_ENV]?.trim()
     if (url == null || url === '') throw new TestKitMisconfigured(`${TEST_DATABASE_URL_ENV} is not set`)
-    pool = new pg.Pool({ connectionString: url, max: TEST_DATA_POOL_SIZE })
+
+    return url
+  }
+
+  const poolOf = (): Pool => {
+    if (pool != null) return pool
+    pool = new pg.Pool({ connectionString: urlOf(), max: TEST_DATA_POOL_SIZE })
     pool.on('error', error => { log.warn('An idle test database connection failed', error) })
 
     return pool
@@ -184,11 +190,34 @@ export const createTestDataKit = (opts: TestDataOptions = {}): TestDataKit => {
     })
   }
 
+  const upgrade: TestDataKit['upgrade'] = async ({ migrations, before }) => {
+    await inSchema(async (client, schema) => {
+      const ledger = `${ident(schema)}.${ident(TEST_MIGRATIONS_TABLE)}`
+      await client.query('BEGIN')
+      try {
+        if (migrations.length > 0) {
+          const applied = (await run(client, `SELECT DISTINCT name FROM ${ledger} ORDER BY name`)).rows.map(row => String(row.name))
+          const unknown = migrations.filter(name => !applied.includes(name)).map(name => `"${name}"`)
+          if (unknown.length > 0) {
+            throw new TestKitMisconfigured(`no migration ${unknown.join(', ')} was applied here: ${applied.join(', ') || 'there is none'}`)
+          }
+          await run(client, `DELETE FROM ${ledger} WHERE name = ANY($1)`, [[...migrations]])
+        }
+        await before({ schema, query: async (sql, params) => await run(client, sql, params) })
+        await client.query('COMMIT')
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => undefined)
+        throw error
+      }
+    })
+    await (opts.server ?? testServerStarter).once({ url: urlOf(), schema: schemaOf(), apps: opts.apps?.() ?? [] })
+  }
+
   const close: TestDataKit['close'] = async () => {
     const open = pool
     pool = null
     await open?.end()
   }
 
-  return { seed: hook => { hooks.push(hook) }, reset, tables, query, insert, columns, close }
+  return { seed: hook => { hooks.push(hook) }, reset, tables, query, insert, columns, upgrade, close }
 }

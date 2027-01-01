@@ -35,6 +35,17 @@ export class TestJobTimeout extends Error {
 }
 
 /**
+ * The application did not start over the data of `kit.data.upgrade`: its own fault, in a migration or in the tables it
+ * declares. The message holds the reason it gave.
+ */
+export class TestUpgradeFailed extends Error {
+  constructor (why: string) {
+    super(`the application does not start over the data from before the change: ${why}`)
+    this.name = 'TestUpgradeFailed'
+  }
+}
+
+/**
  * What a test asked for cannot be had in this run — not a fault of the test or of the application. `kit.api.signedIn`
  * and `kit.iam.through` throw it where the run hands out no sign-in identities (`VIABLE_TEST_IDENTITIES`: a
  * production-mode slot, a local run) or where the app's sign-in does not lead to the test stack's own sign-in service;

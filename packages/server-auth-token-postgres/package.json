@@ -1,0 +1,66 @@
+{
+  "name": "@owlmeans/server-auth-token-postgres",
+  "version": "0.2.9-rc.0",
+  "description": "API clients of an application on Postgres — credentials the application generates itself (a client id and a secret, short-lived tokens in exchange), kept as hashes per organization, with the guard and the gate its program-facing endpoints stand behind.",
+  "license": "MIT",
+  "homepage": "https://owlmeans.com/docs/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/owlmeans/connect.git",
+    "directory": "packages/server-auth-token-postgres"
+  },
+  "bugs": {
+    "url": "https://github.com/owlmeans/connect/issues"
+  },
+  "author": "Igor Tkachenko <igor.tkachenko@owlmeans.com> (https://owlmeans.com)",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -b",
+    "dev": "sleep 4 && nodemon -e ts,tsx,json --watch src --exec \"tsc -p ./tsconfig.json\"",
+    "watch": "tsc -b -w --preserveWatchOutput --pretty",
+    "test": "bun test ./tests"
+  },
+  "main": "build/index.js",
+  "module": "build/index.js",
+  "types": "build/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./build/index.js",
+      "require": "./build/index.js",
+      "default": "./build/index.js",
+      "module": "./build/index.js",
+      "types": "./build/index.d.ts"
+    }
+  },
+  "dependencies": {
+    "@noble/hashes": "^2.4.0",
+    "@owlmeans/auth": "^0.2.8",
+    "@owlmeans/auth-token": "^0.2.8",
+    "@owlmeans/context": "^0.2.8",
+    "@owlmeans/entrypoint": "^0.2.8",
+    "@owlmeans/log": "^0.2.9-rc.0",
+    "@owlmeans/postgres-resource": "^0.2.9-rc.3",
+    "@owlmeans/resource": "^0.2.8",
+    "@scure/base": "^2.4.0"
+  },
+  "devDependencies": {
+    "@owlmeans/dep-config": "^0.2.8",
+    "@owlmeans/postgres": "^0.2.9-rc.3",
+    "@owlmeans/server-context": "^0.2.9-rc.0",
+    "@owlmeans/test-integration": "^0.2.9-rc.2",
+    "@types/bun": "^1.4.4",
+    "@types/node": "^26.6.5",
+    "@types/pg": "^8.23.1",
+    "ajv": "^8.20.0",
+    "nodemon": "^3.1.14",
+    "pg": "^8.23.1",
+    "typescript": "^7.0.2"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "peerDependencies": {
+    "ajv": "*",
+    "pg": "*"
+  }
+}

@@ -100,11 +100,11 @@ before asserting on it — and never prove it with `toEqual`, which accepts a ma
 
 `startFakeModel({ port?, host?, key? })` serves a scripted model on the generic chat-completions wire
 (`/v1/chat/completions`, `/v1/models`; tools, JSON-schema output, streamed or not) with the control
-API `/__viable/{script,calls,reset}`; `connectFakeModel({ url, key? })` is a handle on one another
+API `/__viable/{script,release,calls,reset}`; `connectFakeModel({ url, key? })` is a handle on one another
 process serves. The `./model` subpath carries the model alone, without playwright or pg — import it
 from there in a process that needs only the fake (a host, an executor).
 
-A script entry is `{ when?: { schema?, tool?, contains? }, reply, times?, check?, keep? }`:
+A script entry is `{ when?: { schema?, tool?, contains? }, reply, times?, check?, keep?, held? }`:
 
 - **Matching.** Every condition given must hold; an entry with none answers any call. Of the entries
   that hold, the MOST SPECIFIC answers — more kinds of condition, then `schema` before `tool` before
@@ -116,6 +116,20 @@ A script entry is `{ when?: { schema?, tool?, contains? }, reply, times?, check?
 - `times` — calls it answers (default 1, or `Infinity`); `keep` — survives the per-test reset: a
   script for its own test file, dropped when the next file starts (`reset({ file: true })`, which keeps
   the recorded calls for the next assertion; with no option `reset()` drops everything).
+- **`held: true` — the model that has not answered yet.** The call is taken and recorded, its reply waits for
+  `await kit.model.release()`: every held reply scripted so far goes, also to a call that comes later, and it answers
+  how many calls were waiting. It is how a test shows what holds WHILE the work runs — a request answered at once, a
+  record still pending, a screen that lets the person go on — without a wait it guesses at. A reset or the server's stop
+  lets go too, so nothing waits into the next test.
+
+```ts
+await kit.model.script([{ when: { schema: 'LetterDraft' }, reply: { text: 'Dear all' }, held: true }])
+const { status, value } = await user.answer(appProtocols.letter.draft, { body: { to: 'all' } })
+expect([status, value.state]).toEqual([202, 'pending'])
+await kit.model.release()
+// … then wait for the record to be ready, as for any job
+```
+
 - **Fixtures.** `model.load(path)` / `scriptFixtureHelper.read(path)` read
   `tests/fixtures/llm/<card>.<scenario>.json` (relative to the cwd): a list of entries or `{ entries }`;
   anything else throws `FakeModelScriptError`.
@@ -133,7 +147,8 @@ A script entry is `{ when?: { schema?, tool?, contains? }, reply, times?, check?
 `kit.api.as(persona, { app?, organization?, permissions?, visitKey? }).call(protocol, { params, query, body })`
 calls the project's own protocol declarations, typed by them, through the same client-entrypoint
 composition its web uses; `kit.api.guest()` calls without authentication, and a persona that is not
-signed in acts as a guest.
+signed in acts as a guest. `client.answer(protocol, …)` is the same call answering `{ value, status }` — the HTTP status
+(200, 201, 202, 204) beside the body, for an endpoint that promises one; a refused call rejects as `call` does.
 
 **Visits.** A guest client is ONE visitor: it mints a visitor's key and sends it in `x-visit-key` with every call, as
 the project's web does, so an endpoint that asks `visitOf(request).requireVisitKey()` answers it. Two `guest()` clients
@@ -317,6 +332,26 @@ A column left out (or `undefined`) takes its default. Dates go in as they are, a
 `json`/`jsonb` column an object, a list, a number or a flag goes as JSON, and text that already is JSON as it stands.
 Several rows go in together or not at all. An unknown table or column throws `TestKitMisconfigured` naming the ones there
 are; what the database itself refuses (a missing value, a foreign key) is thrown as it says it.
+
+`upgrade({ migrations, before })` shows what a change does to data stored BEFORE it. A schema made anew has every migration
+behind it and refuses the old rows, so nothing else in a test can show that: `migrations` (the names the source registers
+them under) are taken out of the ledger, `before({ query })` puts the tables back to what they were and writes the old rows
+— in one transaction —, then the application's own server is started once over the schema, as a release starts it, and
+ended. The running stack stays up and serves what came of it.
+
+```ts
+await kit.data.upgrade({
+  migrations: ['0002-visit-states'],
+  before: async ({ query }) => {
+    await query('ALTER TABLE visit DROP CONSTRAINT visit_state_enum')
+    await query("INSERT INTO visit (id, title, state) VALUES ($1, 'Kept', 'pending')", [id])
+  },
+})
+```
+
+A name never applied throws `TestKitMisconfigured` naming those that were; a server that does not start over those rows
+throws `TestUpgradeFailed` with its own reason: the application's fault. It takes a start's time, some seconds; needs the
+api's build (`sources/api/dist`), which a stack leaves.
 
 ## jobs
 

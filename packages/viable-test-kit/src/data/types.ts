@@ -1,3 +1,5 @@
+import type { TestServerStarter, TestUpgrade } from './upgrade/types.js'
+
 /** What one query answered. */
 export interface TestQueryResult {
   rows: Record<string, unknown>[]
@@ -39,6 +41,10 @@ export interface TestDataOptions {
   keep?: readonly string[]
   /** Seed hooks run after every reset, in order. */
   seed?: readonly TestSeedHook[]
+  /** The apps of the stack, by name: whose server `upgrade` starts where the application has no main one. */
+  apps?: () => readonly string[]
+  /** What starts the application's server for `upgrade`; the tree's own build when absent. */
+  server?: TestServerStarter
 }
 
 export interface TestResetResult {
@@ -73,6 +79,14 @@ export interface TestDataKit {
   insert: (table: string, rows: TestRow | readonly TestRow[]) => Promise<Record<string, unknown>[]>
   /** The columns of a table of the scratch schema, in their order. Throws `TestKitMisconfigured` naming the tables there are. */
   columns: (table: string) => Promise<TestColumn[]>
+  /**
+   * Data from before a change, brought over it as a release brings it: takes `migrations` out of the ledger, runs `before`
+   * (in one transaction with it), then starts the application's own server once over the schema — its pending migrations
+   * run, its tables are brought in line — and ends it. The running stack stays up and serves what came of it. Throws
+   * `TestKitMisconfigured` naming the migrations there are where one named was never applied, `TestUpgradeFailed` with the
+   * application's own reason where it does not start.
+   */
+  upgrade: (upgrade: TestUpgrade) => Promise<void>
   /** Close the connections; idempotent. */
   close: () => Promise<void>
 }

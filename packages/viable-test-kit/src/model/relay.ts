@@ -15,6 +15,7 @@ export const createRelayModel = (url: string, reason: string): FakeModel => {
     scripted: false,
     script: refuse,
     load: refuse,
+    release: refuse,
     calls: async () => [],
     unscripted: async () => [],
     reset: async () => undefined,
