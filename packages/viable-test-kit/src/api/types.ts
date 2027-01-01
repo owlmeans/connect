@@ -34,6 +34,13 @@ export interface TestSignedInOptions {
   visitKey?: string
 }
 
+/** What a call was answered: the body, and how the server answered it. */
+export interface TestApiAnswer<Value = unknown> {
+  value: Value
+  /** The HTTP status — 200, 201, 202 or 204; any other is a refused call, which rejects. */
+  status: number
+}
+
 /** A client of one app's api acting as one persona (or as a guest). */
 export interface TestApiClient {
   /** The persona key; null for a guest. */
@@ -66,6 +73,13 @@ export interface TestApiClient {
   call: <Protocol extends EntrypointProtocolDeclaration>(
     protocol: Protocol, ...args: CallArguments<RequestOf<Protocol>>
   ) => Promise<ResponseOf<Protocol>>
+  /**
+   * The same call with the HTTP status beside the body: for an endpoint that promises one, `202` of accepted work above all.
+   * Refused as `call` is.
+   */
+  answer: <Protocol extends EntrypointProtocolDeclaration>(
+    protocol: Protocol, ...args: CallArguments<RequestOf<Protocol>>
+  ) => Promise<TestApiAnswer<ResponseOf<Protocol>>>
   /**
    * The client context behind the calls, built on first use. Given a protocol, the context a call of it goes through:
    * the app that alone serves it where the test named no app, as `call` has it.

@@ -30,6 +30,7 @@ export const makeFileScopedModel = (model: FakeModel, fileOf: TestFileOf): FileS
         await enter()
         await model.load(path)
       },
+      release: model.release,
       calls: model.calls,
       unscripted: model.unscripted,
       reset: model.reset,

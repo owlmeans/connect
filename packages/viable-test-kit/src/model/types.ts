@@ -52,6 +52,11 @@ export interface FakeModelScriptEntry {
   /** Check tool-call arguments against the declared parameters; true when absent. */
   check?: boolean
   /**
+   * The model that has not answered yet: the call is taken and recorded, and its reply waits for `release()`. For what the
+   * application shows and answers while the work still runs — a request that answers at once, a record still pending.
+   */
+  held?: boolean
+  /**
    * Survive the per-test reset the preloads run: a script for the whole test file, dropped when the
    * next file starts.
    */
@@ -127,7 +132,7 @@ export interface FakeModelResetOptions {
 
 /**
  * A scripted model endpoint and its control — the in-process server, or a handle on one another
- * process serves (control API `/__viable/{script,calls,reset}`).
+ * process serves (control API `/__viable/{script,release,calls,reset}`).
  */
 export interface FakeModel {
   /** The base URL a chat-completions client is given — `http://127.0.0.1:<port>/v1`. */
@@ -140,7 +145,12 @@ export interface FakeModel {
   script: (entries: readonly FakeModelScriptEntry[]) => Promise<void>
   /** Add the entries of a fixture file (`tests/fixtures/llm/<card>.<scenario>.json`), relative to the cwd. */
   load: (path: string) => Promise<void>
-  /** Every recorded call, oldest first. */
+  /**
+   * Let every reply marked `held` go — the calls that wait for one, and the entries scripted so far that no call has asked
+   * for yet. Answers how many calls were waiting. A reset does the same, so nothing waits into the next test.
+   */
+  release: () => Promise<number>
+  /** Every recorded call, oldest first — one whose reply is held as soon as it was asked. */
   calls: () => Promise<FakeModelCall[]>
   /** The refused calls no script entry matched, client retries left out. */
   unscripted: () => Promise<FakeModelCall[]>
