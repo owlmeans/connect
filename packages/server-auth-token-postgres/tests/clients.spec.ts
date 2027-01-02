@@ -50,6 +50,17 @@ describe.skipIf(gate.skip)('API clients on Postgres', () => {
     await expect(enter(`Bearer ${secret}`, ['orders:read'])).rejects.toThrow('api-client:orders:read')
   })
 
+  test('the id and secret are taken as a Basic header too, while they belong together and the client is on', async () => {
+    const basic = (id: string, secret: string): string => `Basic ${Buffer.from(`${id}:${secret}`).toString('base64')}`
+    const { client, secret } = await (await clients()).create(north, { name: 'Packing', permissions: ['orders:write'] })
+    const other = await (await clients()).create(south, { name: 'Packing', permissions: ['orders:write'] })
+    expect((await enter(basic(client.clientId, secret), ['orders:write']))?.auth?.profileId).toBe(client.clientId)
+    expect(await enter(basic(other.client.clientId, secret))).toBeNull()
+    expect(await enter(basic(client.clientId, `${secret}x`))).toBeNull()
+    await (await clients()).revoke(north, client.id)
+    expect(await enter(basic(client.clientId, secret))).toBeNull()
+  })
+
   test('a client limited to some records passes for these alone', async () => {
     const { secret } = await (await clients()).create(north, { name: 'Limited', permissions: ['orders:read'], resources: ['a'] })
     expect(await enter(`Bearer ${secret}`, ['orders:read@orderId'], { orderId: 'a' })).not.toBeNull()

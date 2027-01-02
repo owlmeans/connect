@@ -4,6 +4,7 @@ import { bytesToHex, randomBytes, utf8ToBytes } from '@noble/hashes/utils.js'
 import { base58 } from '@scure/base'
 
 import { API_CLIENT_DEFAULT_PREFIX, ApiCredentialKind } from './consts.js'
+import { basicPairOf } from './secret/basic.js'
 import type { ApiCredentials } from './secret/types.js'
 
 /**
@@ -34,11 +35,13 @@ export const createApiCredentials = (prefix: string = API_CLIENT_DEFAULT_PREFIX)
   }
 
   const presented: ApiCredentials['presented'] = header => {
+    const pair = basicPairOf(header)
+    if (pair != null) return kindOf(pair.secret) === ApiCredentialKind.Secret ? { value: pair.secret, clientId: pair.clientId } : null
     const parsed = tokenFormatHelper.parseAuthorizationHeader(header)
     if (parsed == null || ![BEARER_SCHEME, AUTH_TOKEN_SCHEME].includes(parsed.scheme)) return null
     const kind = kindOf(parsed.value)
 
-    return kind === ApiCredentialKind.Secret || kind === ApiCredentialKind.Token ? parsed.value : null
+    return kind === ApiCredentialKind.Secret || kind === ApiCredentialKind.Token ? { value: parsed.value } : null
   }
 
   return { mint, hashOf, kindOf, matches, presented }

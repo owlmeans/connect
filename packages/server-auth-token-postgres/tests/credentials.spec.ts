@@ -28,13 +28,24 @@ describe('what the application generates', () => {
   test('only a secret or a token of this application is a credential a header carries', () => {
     const secret = credentials.mint(ApiCredentialKind.Secret).value
     const token = credentials.mint(ApiCredentialKind.Token).value
-    expect(credentials.presented(`Bearer ${secret}`)).toBe(secret)
-    expect(credentials.presented(`AUTH-TOKEN ${token}`)).toBe(token)
+    expect(credentials.presented(`Bearer ${secret}`)).toEqual({ value: secret })
+    expect(credentials.presented(`AUTH-TOKEN ${token}`)).toEqual({ value: token })
     expect(credentials.presented(`Bearer ${credentials.mint(ApiCredentialKind.Client).value}`)).toBeNull()
     expect(credentials.presented(`Bearer ${createApiCredentials('loan_').mint(ApiCredentialKind.Token).value}`)).toBeNull()
     expect(credentials.presented(`Basic ${secret}`)).toBeNull()
     expect(credentials.presented('OIDC-WRAPPED-TOKEN abc')).toBeNull()
     expect(credentials.presented(undefined)).toBeNull()
+  })
+
+  test('a Basic header carries the client and its secret, and nothing but a secret of this application', () => {
+    const basic = (id: string, value: string): string => `Basic ${Buffer.from(`${id}:${value}`).toString('base64')}`
+    const client = credentials.mint(ApiCredentialKind.Client).value
+    const secret = credentials.mint(ApiCredentialKind.Secret).value
+    expect(credentials.presented(basic(client, secret))).toEqual({ value: secret, clientId: client })
+    expect(credentials.presented(basic(client, credentials.mint(ApiCredentialKind.Token).value))).toBeNull()
+    expect(credentials.presented(basic(client, createApiCredentials('loan_').mint(ApiCredentialKind.Secret).value))).toBeNull()
+    expect(credentials.presented(basic('', secret))).toBeNull()
+    expect(credentials.presented(basic('person', 'a password'))).toBeNull()
   })
 
   test('a prefix that could not be told from its value is refused', () => {

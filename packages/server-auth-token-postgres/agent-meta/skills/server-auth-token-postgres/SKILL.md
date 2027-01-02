@@ -8,7 +8,7 @@ metadata:
 
 # Using `@owlmeans/server-auth-token-postgres`
 
-**Install:** `"@owlmeans/server-auth-token-postgres": "^0.2.9-rc.0"` in `dependencies`; `ajv`, `pg` are peers
+**Install:** `"@owlmeans/server-auth-token-postgres": "^0.2.9"` in `dependencies`; `ajv`, `pg` are peers
 
 The application is the issuer. Nobody configures or is asked for a credential: a person of an organization makes a client, the
 secret is generated and shown once, and the outside party's program calls with it.
@@ -40,6 +40,8 @@ secret is generated and shown once, and the outside party's program calls with i
 - **Name the permission in the gate** — `{ alias: GATE_API_CLIENT, params: ['orders:write'] }`. `'order--view@orderId'` also holds
   a client limited to some `resources` to the record the route names; without a selector its handler scopes the records. The sign-in's own gate
   (`OIDC_GATE`) reads a person's session from its provider and refuses a program.
+- **A program sends its credential in `Authorization`**: `Bearer <secret or token>`, or `Basic` with its client id and secret —
+  the two have to belong together. No endpoint needs a check of its own for either.
 - **The secret is in one answer only** (`create`, `rotate`). Never store it, log it or show it again; offer `rotate`.
 - **The token endpoint has no guard** and its handler passes the request on: `exchange(request)` reads the JSON body or a Basic
   header. A form-encoded body is not parsed by an ordinary server-api route.

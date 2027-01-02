@@ -11,7 +11,7 @@ in two Postgres tables, and can be replaced or taken back.
 ## Installation
 
 ```bash
-bun add @owlmeans/server-auth-token-postgres@^0.2.9-rc.0
+bun add @owlmeans/server-auth-token-postgres@^0.2.9
 ```
 
 `ajv` and `pg` are peers. The application registers the Postgres connection itself (`appendPostgres` of `@owlmeans/postgres`).
@@ -23,7 +23,8 @@ bun add @owlmeans/server-auth-token-postgres@^0.2.9-rc.0
 - **Secret** — 192 random bits behind `<prefix>secret_`, answered once by `create` and `rotate`. Only its SHA-256 hash and its
   first characters are stored.
 - **Token** — what a client may exchange its secret for (RFC 6749 `client_credentials`): `<prefix>token_…`, an hour long.
-  A program that cannot exchange sends the secret itself as `Authorization: Bearer`.
+  A program that cannot exchange sends the secret itself as `Authorization: Bearer`, or its client id and secret as
+  `Authorization: Basic`.
 - **Guard** — `guard:auth-token`. Claims only values of this application's prefix, so it stands beside the sign-in's guard.
 - **Gate** — `gate:auth-token`. Every permission an endpoint names has to be the client's. `'order--view@orderId'`
   also holds a client limited to some records to the one the route names.

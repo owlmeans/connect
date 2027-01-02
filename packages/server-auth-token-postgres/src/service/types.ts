@@ -1,10 +1,6 @@
 import type { AbstractRequest } from '@owlmeans/entrypoint'
 
-/** The two halves a caller presented at the token endpoint. */
-export interface PresentedClient {
-  clientId: string
-  secret: string
-}
+import type { PresentedClient } from '../secret/types.js'
 
 /** What a request to the token endpoint says, whichever of the two standard ways it says it. */
 export interface TokenRequestReader {
